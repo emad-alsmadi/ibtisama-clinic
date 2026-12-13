@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web (lint, types, build) on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+        env:
+          MONGOMS_DISABLE_POSTINSTALL: '1' # the web job never needs a MongoDB binary
+      - run: npm run lint -w @ibtisama/web
+        if: matrix.node == 22
+      - run: npx tsc --noEmit -p apps/web
+        if: matrix.node == 22
+      - run: npm run build
+
+  api:
+    name: API tests
+    runs-on: ubuntu-latest
+    env:
+      TZ: UTC # the clinic's time zone must come from CLINIC_TZ, never from the server clock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm test
