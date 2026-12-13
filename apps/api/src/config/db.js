@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
+import { config } from './env.js';
 
 export async function connectDB() {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/ibtisama-clinic';
-  await mongoose.connect(uri);
+  await mongoose.connect(config().mongoUri);
   console.log('✓ MongoDB متصل');
 }
 

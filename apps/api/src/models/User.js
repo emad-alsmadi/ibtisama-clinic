@@ -13,8 +13,9 @@ const userSchema = new Schema(
     },
     dateOfBirth: Date,
     medicalNotes: String,
-    resetToken: String,
-    resetTokenExpiry: Date,
+    // SHA-256 of the emailed reset token; the token itself is never stored (SEC-04).
+    resetTokenHash: { type: String, select: false, index: { unique: true, sparse: true } },
+    resetTokenExpiry: { type: Date, select: false },
   },
   { timestamps: true }
 );

@@ -35,8 +35,9 @@ export function useForgotPassword() {
 
 export function useResetPassword() {
   return useMutation({
-    mutationFn: async ({ userId, token, password }: { userId: string; token: string; password: string }) => {
-      await api.post(`/password/reset-password/${userId}/${token}`, { password });
+    mutationFn: async ({ token, password }: { token: string; password: string }) => {
+      // The token goes in the body, never in a URL that servers and proxies log.
+      await api.post('/password/reset-password', { token, password });
     },
   });
 }

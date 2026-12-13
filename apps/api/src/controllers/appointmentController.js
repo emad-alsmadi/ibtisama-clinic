@@ -315,6 +315,10 @@ export const getPatients = asyncHandler(async (_req, res) => {
 });
 
 export const getUsers = asyncHandler(async (_req, res) => {
-  const users = await User.find().select('-password').sort({ createdAt: -1 });
-  sendSuccess(res, users);
+  const users = await User.find().select('fullName email phone roles createdAt').sort({ createdAt: -1 });
+  // Explicit fields only: the raw document leaked password-reset secrets (SEC-04).
+  sendSuccess(
+    res,
+    users.map((u) => ({ _id: u._id, fullName: u.fullName, email: u.email, phone: u.phone, roles: u.roles, createdAt: u.createdAt }))
+  );
 });

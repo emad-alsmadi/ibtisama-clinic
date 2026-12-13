@@ -2,7 +2,8 @@ import bcrypt from 'bcryptjs';
 import asyncHandler from 'express-async-handler';
 import Joi from 'joi';
 import { User } from '../models/User.js';
-import { signToken, generateResetToken } from '../utils/jwt.js';
+import { config } from '../config/env.js';
+import { signToken, newResetToken, hashResetToken } from '../utils/jwt.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
 import { sendPasswordResetEmail } from '../utils/email.js';
 
@@ -59,7 +60,7 @@ export const register = asyncHandler(async (req, res) => {
 
   res.cookie('token', token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: config().production,
     sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
@@ -81,7 +82,7 @@ export const login = asyncHandler(async (req, res) => {
 
   res.cookie('token', token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: config().production,
     sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
@@ -126,34 +127,47 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     return;
   }
 
-  const token = generateResetToken();
-  user.resetToken = token;
-  user.resetTokenExpiry = new Date(Date.now() + 3600000);
+  const { token, hash, expiresAt } = newResetToken();
+  user.resetTokenHash = hash;
+  user.resetTokenExpiry = expiresAt;
   await user.save();
 
-  const resetUrl = `${process.env.CLIENT_URL}/reset-password/${user._id}/${token}`;
-  await sendPasswordResetEmail(email, resetUrl);
+  // The token travels only in the emailed link; the user id is no longer part of it.
+  const resetUrl = `${config().clientUrl}/reset-password?token=${token}`;
+  await sendPasswordResetEmail(user.email, resetUrl);
 
   sendSuccess(res, null, 'تم إرسال رابط إعادة تعيين كلمة المرور');
 });
 
+const resetPasswordSchema = Joi.object({
+  token: Joi.string().pattern(/^[A-Za-z0-9_-]{43}$/).required(),
+  password: Joi.string().min(6).required().messages({
+    'string.min': 'كلمة المرور يجب أن تكون 6 أحرف على الأقل',
+    'any.required': 'كلمة المرور مطلوبة',
+  }),
+});
+
+const INVALID_RESET_LINK = 'رابط إعادة التعيين غير صالح أو منتهي، اطلب رابطاً جديداً';
+
 export const resetPassword = asyncHandler(async (req, res) => {
-  const { userId, token } = req.params;
-  const { password } = req.body;
-
-  if (!password || password.length < 6) {
-    throw new ApiError(400, 'كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+  const { error, value } = resetPasswordSchema.validate(req.body);
+  if (error) {
+    const passwordProblem = error.details[0].path[0] === 'password';
+    throw new ApiError(400, passwordProblem ? error.details[0].message : INVALID_RESET_LINK);
   }
 
-  const user = await User.findById(userId).select('+password +resetToken +resetTokenExpiry');
-  if (!user || user.resetToken !== token || !user.resetTokenExpiry || user.resetTokenExpiry < new Date()) {
-    throw new ApiError(400, 'رابط إعادة التعيين غير صالح أو منتهي');
-  }
-
-  user.password = await bcrypt.hash(password, 12);
-  user.resetToken = undefined;
-  user.resetTokenExpiry = undefined;
-  await user.save();
+  const passwordHash = await bcrypt.hash(value.password, 12);
+  // One atomic step finds the token by its hash, checks expiry and consumes it, so a token
+  // works once even if two requests race.
+  const user = await User.findOneAndUpdate(
+    { resetTokenHash: hashResetToken(value.token), resetTokenExpiry: { $gt: new Date() } },
+    { $set: { password: passwordHash }, $unset: { resetTokenHash: 1, resetTokenExpiry: 1 } },
+  );
+  if (!user) throw new ApiError(400, INVALID_RESET_LINK);
 
   sendSuccess(res, null, 'تم إعادة تعيين كلمة المرور بنجاح');
+});
+
+export const legacyResetLink = asyncHandler(async () => {
+  throw new ApiError(400, INVALID_RESET_LINK);
 });

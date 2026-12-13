@@ -1,13 +1,34 @@
 import nodemailer from 'nodemailer';
+import { config } from '../config/env.js';
 
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST || 'smtp.example.com',
-  port: Number(process.env.SMTP_PORT) || 587,
-  secure: false,
-  auth: process.env.SMTP_USER
-    ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-    : undefined,
-});
+// Created on first use, after the configuration is loaded (BUG-08: the transport used to be
+// built at import time, before dotenv ran, so SMTP settings in .env were ignored).
+let transporter;
+let transporterKey;
+
+function getTransport(smtp) {
+  const key = JSON.stringify(smtp);
+  if (!transporter || key !== transporterKey) {
+    transporter = nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.port === 465,
+      auth: smtp.user ? { user: smtp.user, pass: smtp.pass } : undefined,
+    });
+    transporterKey = key;
+  }
+  return transporter;
+}
+
+/** Sends through SMTP when SMTP_HOST is set; otherwise logs that nothing was sent (never the content). */
+async function deliver({ to, subject, html }) {
+  const { smtp } = config();
+  if (!smtp) {
+    console.log(`📧 SMTP غير مُعدّ؛ لم تُرسل رسالة "${subject}"`);
+    return;
+  }
+  await getTransport(smtp).sendMail({ from: smtp.from, to, subject, html });
+}
 
 export async function sendAppointmentConfirmation(data) {
   const subject =
@@ -34,17 +55,7 @@ export async function sendAppointmentConfirmation(data) {
     </div>
   `;
 
-  if (!process.env.SMTP_USER) {
-    console.log('📧 [بريد تجريبي]', subject, '→', data.email);
-    return;
-  }
-
-  await transporter.sendMail({
-    from: process.env.EMAIL_FROM || 'عيادة ابتسامة <noreply@ibtisama-clinic.com>',
-    to: data.email,
-    subject,
-    html,
-  });
+  await deliver({ to: data.email, subject, html });
 }
 
 export async function sendPasswordResetEmail(email, resetUrl) {
@@ -53,19 +64,10 @@ export async function sendPasswordResetEmail(email, resetUrl) {
       <h2 style="color: #0F2942;">إعادة تعيين كلمة المرور</h2>
       <p>اضغط على الرابط التالي لإعادة تعيين كلمة مرورك:</p>
       <a href="${resetUrl}" style="color: #0D9488; font-weight: bold;">إعادة تعيين كلمة المرور</a>
-      <p style="color: #64748B; font-size: 13px;">صالح لمدة ساعة واحدة.</p>
+      <p style="color: #64748B; font-size: 13px;">صالح لمدة 30 دقيقة، ولمرة واحدة فقط. إن لم تطلب إعادة التعيين فتجاهل هذه الرسالة.</p>
     </div>
   `;
 
-  if (!process.env.SMTP_USER) {
-    console.log('📧 [بريد تجريبي] إعادة تعيين كلمة المرور →', email, resetUrl);
-    return;
-  }
-
-  await transporter.sendMail({
-    from: process.env.EMAIL_FROM || 'عيادة ابتسامة <noreply@ibtisama-clinic.com>',
-    to: email,
-    subject: 'إعادة تعيين كلمة المرور — عيادة ابتسامة',
-    html,
-  });
+  // The URL contains the reset token: it goes into the email only, never into a log (SEC-04).
+  await deliver({ to: email, subject: 'إعادة تعيين كلمة المرور — عيادة ابتسامة', html });
 }
