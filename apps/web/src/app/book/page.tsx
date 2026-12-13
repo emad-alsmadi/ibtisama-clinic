@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AuthGuard } from '@/components/auth/AuthGuard';
@@ -23,26 +23,28 @@ function BookingWizard() {
   const { toast } = useToast();
 
   const [step, setStep] = useState(1);
+  // ?service= and ?dentist= only seed the first render; after that the wizard owns the choice.
   const [serviceId, setServiceId] = useState(searchParams.get('service') || '');
-  const [dentistId, setDentistId] = useState(searchParams.get('dentist') || '');
+  const [chosenDentistId, setDentistId] = useState(searchParams.get('dentist') || '');
   const [date, setDate] = useState('');
-  const [startTime, setStartTime] = useState('');
+  const [chosenStartTime, setStartTime] = useState('');
   const [notes, setNotes] = useState('');
   const [showConfirm, setShowConfirm] = useState(false);
   const [success, setSuccess] = useState(false);
 
   const { data: servicesData } = useServices();
   const { data: dentistsData } = useDentists({ serviceId: serviceId || undefined });
-  const { data: slots, isLoading: slotsLoading } = useAvailableSlots(dentistId, date, serviceId);
   const createAppointment = useCreateAppointment();
 
   const selectedService = servicesData?.services?.find((s) => s._id === serviceId);
-  const selectedDentist = dentistsData?.dentists?.find((d) => d._id === dentistId);
+  // A dentist counts as chosen only while they offer the chosen service: a ?dentist= link or an
+  // earlier pick no longer applies after switching to a service they do not offer (BUG-06).
+  const selectedDentist = dentistsData?.dentists?.find((d) => d._id === chosenDentistId);
+  const dentistId = selectedDentist ? chosenDentistId : '';
 
-  useEffect(() => {
-    if (searchParams.get('service')) setServiceId(searchParams.get('service')!);
-    if (searchParams.get('dentist')) setDentistId(searchParams.get('dentist')!);
-  }, [searchParams]);
+  const { data: slots, isLoading: slotsLoading } = useAvailableSlots(dentistId, date, serviceId);
+  // Likewise, a picked time counts only while it is an available slot for the current choice.
+  const startTime = slots?.some((s) => s.startTime === chosenStartTime && s.available) ? chosenStartTime : '';
 
   const handleConfirm = async () => {
     try {

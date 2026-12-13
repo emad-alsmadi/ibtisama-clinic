@@ -19,7 +19,11 @@ export const registerSchema = z.object({
 export const profileSchema = z.object({
   fullName: z.string().min(2, 'الاسم يجب أن يكون حرفين على الأقل'),
   phone: z.string().min(9, 'رقم الهاتف غير صالح'),
-  dateOfBirth: z.string().optional(),
+  // An empty date input gives ''; the API rejects that as a date, so send nothing instead (BUG-09).
+  dateOfBirth: z
+    .string()
+    .optional()
+    .transform((value) => value || undefined),
   medicalNotes: z.string().optional(),
 });
 

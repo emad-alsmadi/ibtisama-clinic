@@ -9,6 +9,7 @@ import { PageTransition } from '@/components/ui/PageTransition';
 import { useAuth } from '@/providers/AuthProvider';
 import { useToast } from '@/providers/ToastProvider';
 import { loginSchema, type LoginInput } from '@/lib/validation';
+import { safeRedirect } from '@/lib/utils';
 import { LogIn } from 'lucide-react';
 
 function LoginForm() {
@@ -16,7 +17,7 @@ function LoginForm() {
   const { toast } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/';
+  const redirect = safeRedirect(searchParams.get('redirect'));
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {

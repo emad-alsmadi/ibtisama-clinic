@@ -64,7 +64,11 @@ export function useCancelAppointment() {
       const { data } = await api.patch<{ data: Appointment }>(`/appointments/${id}/cancel`, { reason });
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['my-appointments'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['my-appointments'] });
+      // The cancelled slot is free again (BUG-17).
+      qc.invalidateQueries({ queryKey: ['slots'] });
+    },
   });
 }
 
