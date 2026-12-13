@@ -14,9 +14,13 @@ function decodeBody(raw) {
 }
 
 /** A minimal SMTP server that accepts every message and keeps it for assertions. */
-export async function startSmtpSink() {
+/** `host` lets a test listen on another loopback address, e.g. 127.0.0.2, which the mailer treats as remote. */
+export async function startSmtpSink({ host = '127.0.0.1' } = {}) {
   const messages = [];
+  const sockets = new Set();
   const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
     let buffer = '';
     let data = null;
     let rcpt = [];
@@ -42,6 +46,8 @@ export async function startSmtpSink() {
         buffer = buffer.slice(eol + 2);
         if (/^(EHLO|HELO)/i.test(line)) socket.write('250-sink\r\n250 AUTH PLAIN LOGIN\r\n');
         else if (/^AUTH/i.test(line)) socket.write('235 ok\r\n');
+        // Like a real server without TLS: refuse the upgrade instead of pretending to accept it.
+        else if (/^STARTTLS/i.test(line)) socket.write('454 TLS not available\r\n');
         else if (/^RCPT TO:/i.test(line)) { rcpt.push(line.slice(8).trim()); socket.write('250 ok\r\n'); }
         else if (/^DATA/i.test(line)) { data = ''; socket.write('354 go\r\n'); }
         else if (/^QUIT/i.test(line)) { socket.write('221 bye\r\n'); socket.end(); }
@@ -50,10 +56,14 @@ export async function startSmtpSink() {
     });
     socket.on('error', () => {});
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => server.listen(0, host, resolve));
   return {
     port: server.address().port,
     messages,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () =>
+      new Promise((resolve) => {
+        for (const socket of sockets) socket.destroy();
+        server.close(resolve);
+      }),
   };
 }
