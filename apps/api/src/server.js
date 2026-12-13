@@ -4,6 +4,7 @@ import 'dotenv/config';
 import { config, ConfigError } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { createApp } from './app.js';
+import { logger } from './infra/logger.js';
 
 async function start() {
   let settings;
@@ -20,10 +21,10 @@ async function start() {
   try {
     await connectDB();
     createApp().listen(settings.port, () => {
-      console.log(`✓ الخادم يعمل على المنفذ ${settings.port}`);
+      logger.info({ port: settings.port }, 'API listening');
     });
   } catch (err) {
-    console.error('فشل تشغيل الخادم:', err);
+    logger.fatal({ err }, 'API failed to start');
     process.exit(1);
   }
 }

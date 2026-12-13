@@ -9,6 +9,7 @@ import readline from 'node:readline';
 import bcrypt from 'bcryptjs';
 import Joi from 'joi';
 import { User } from '../src/models/User.js';
+import { audit } from '../src/infra/audit.js';
 import { connect, describeUri, disconnect, fail, mongoUri, parseArgs, passwordProblem } from './lib/cli.js';
 
 const argsSchema = Joi.object({
@@ -54,12 +55,19 @@ async function main() {
     fail(`يوجد حساب بالبريد ${value.email} مسبقاً.`);
   }
 
-  await User.create({
+  const admin = await User.create({
     fullName: value.name,
     email: value.email,
     phone: value.phone,
     password: await bcrypt.hash(password, 12),
     roles: ['admin'],
+  });
+  await audit(null, 'user.admin_created', {
+    actorRoles: ['cli'],
+    subject: admin._id,
+    subjectType: 'User',
+    email: value.email,
+    details: { via: 'scripts/create-admin.js' },
   });
   console.log(`✓ أُنشئ حساب المدير ${value.email} في ${describeUri(uri)}`);
   await disconnect();

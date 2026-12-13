@@ -7,6 +7,7 @@ import { ApiError, sendSuccess } from '../utils/apiResponse.js';
 import { canCancelAppointment, getDayOfWeek } from '../utils/slots.js';
 import { sendAppointmentConfirmation } from '../utils/email.js';
 import { isStaff } from '../config/permissions.js';
+import { audit } from '../infra/audit.js';
 import { config } from '../config/env.js';
 import { assertTransition } from '../domain/appointmentStatus.js';
 import { addDays, clinicToday } from '../utils/clinicTime.js';
@@ -36,7 +37,7 @@ const populateForResponse = (query) =>
     .populate('service', 'name durationMinutes priceEstimate');
 
 /** The booking is already committed: a mail failure is logged, never returned to the client (BUG-04). */
-function notifyBooked(appointment) {
+function notifyBooked(req, appointment) {
   sendAppointmentConfirmation({
     patientName: appointment.patient.fullName,
     email: appointment.patient.email,
@@ -47,7 +48,7 @@ function notifyBooked(appointment) {
     endTime: appointment.endTime,
     status: appointment.status,
   }).catch((err) => {
-    console.error(`إرسال رسالة تأكيد الموعد ${appointment._id} فشل: ${err.message}`);
+    req.log.error({ err: { message: err.message, code: err.code }, appointmentId: appointment._id }, 'booking email failed');
   });
 }
 
@@ -56,8 +57,9 @@ export const createAppointment = asyncHandler(async (req, res) => {
   if (error) throw new ApiError(400, error.details[0].message);
 
   const created = await bookAppointment({ ...value, patientId: req.user.userId, byStaff: false });
+  await audit(req, 'appointment.created', { subject: created._id, subjectType: 'Appointment', details: { byStaff: false, status: created.status } });
   const appointment = await populateForResponse(Appointment.findById(created._id));
-  notifyBooked(appointment);
+  notifyBooked(req, appointment);
   sendSuccess(res, appointment, 'تم حجز الموعد بنجاح', 201);
 });
 
@@ -66,8 +68,13 @@ export const createAdminAppointment = asyncHandler(async (req, res) => {
   if (error) throw new ApiError(400, error.details[0].message);
 
   const created = await bookAppointment({ ...value, byStaff: true });
+  await audit(req, 'appointment.created', {
+    subject: created._id,
+    subjectType: 'Appointment',
+    details: { byStaff: true, patient: value.patientId, status: created.status },
+  });
   const appointment = await populateForResponse(Appointment.findById(created._id));
-  notifyBooked(appointment);
+  notifyBooked(req, appointment);
   sendSuccess(res, appointment, 'تم حجز الموعد للمريض', 201);
 });
 
@@ -133,7 +140,7 @@ export const getAllAppointments = asyncHandler(async (req, res) => {
  * Moves an appointment to a new status if the state machine allows it (BUG-05). The update only
  * applies if the status is still the one we checked, so two staff clicks cannot both win.
  */
-async function changeStatus(appointment, to, fields = {}) {
+async function changeStatus(req, appointment, to, fields = {}) {
   assertTransition(appointment.status, to);
   const updated = await Appointment.findOneAndUpdate(
     { _id: appointment._id, status: appointment.status },
@@ -141,6 +148,11 @@ async function changeStatus(appointment, to, fields = {}) {
     { new: true }
   );
   if (!updated) throw new ApiError(409, 'تغيّرت حالة الموعد للتو، أعد تحميل الصفحة', 'status_changed');
+  await audit(req, `appointment.${to}`, {
+    subject: appointment._id,
+    subjectType: 'Appointment',
+    details: { from: appointment.status, to },
+  });
   return updated;
 }
 
@@ -163,7 +175,7 @@ export const cancelAppointment = asyncHandler(async (req, res) => {
     }
   }
 
-  const cancelled = await changeStatus(appointment, 'cancelled', {
+  const cancelled = await changeStatus(req, appointment, 'cancelled', {
     cancellationReason: reason,
     cancelledAt: new Date(),
   });
@@ -179,7 +191,7 @@ export const confirmAppointment = asyncHandler(async (req, res) => {
   const appointment = await Appointment.findById(req.params.id);
   if (!appointment) throw new ApiError(404, 'الموعد غير موجود');
 
-  const confirmed = await changeStatus(appointment, 'confirmed', { confirmedAt: new Date() });
+  const confirmed = await changeStatus(req, appointment, 'confirmed', { confirmedAt: new Date() });
   sendSuccess(res, confirmed, 'تم تأكيد الموعد');
 });
 
@@ -187,7 +199,7 @@ export const completeAppointment = asyncHandler(async (req, res) => {
   const appointment = await Appointment.findById(req.params.id);
   if (!appointment) throw new ApiError(404, 'الموعد غير موجود');
 
-  const completed = await changeStatus(appointment, 'completed');
+  const completed = await changeStatus(req, appointment, 'completed');
   sendSuccess(res, completed, 'تم إكمال الموعد');
 });
 
@@ -244,6 +256,7 @@ export const updatePatientNotes = asyncHandler(async (req, res) => {
     { new: true, projection: '+staffNotes +staffNotesUpdatedAt' }
   );
   if (!user) throw new ApiError(404, 'المريض غير موجود');
+  await audit(req, 'patient.notes_updated', { subject: user._id, subjectType: 'User', details: { length: value.staffNotes.length } });
   sendSuccess(res, {
     id: user._id,
     fullName: user.fullName,
@@ -252,10 +265,12 @@ export const updatePatientNotes = asyncHandler(async (req, res) => {
   });
 });
 
-export const getPatients = asyncHandler(async (_req, res) => {
+export const getPatients = asyncHandler(async (req, res) => {
   const patients = await User.find({ roles: 'patient' })
     .select('fullName email phone medicalNotes +staffNotes +staffNotesUpdatedAt createdAt')
     .sort({ createdAt: -1 });
+  // The list includes every patient's notes, so reading it is an access to clinical notes.
+  await audit(req, 'patient.notes_viewed', { details: { scope: 'patient_list', count: patients.length } });
   sendSuccess(
     res,
     patients.map((p) => ({

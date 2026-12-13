@@ -4,6 +4,7 @@ import { startSmtpSink } from './smtpSink.js';
 import { resetConfig } from '../src/config/env.js';
 import { escapeHtml, transportOptions } from '../src/utils/email.js';
 import { User } from '../src/models/User.js';
+import { captureLogs } from '../src/infra/logger.js';
 
 useTestDb();
 
@@ -51,10 +52,13 @@ describe('P1-08: email hygiene', () => {
   it('SEC-18: nothing is sent to a non-loopback server that does not offer STARTTLS', async () => {
     const c = await seedClinic();
     await useSink('127.0.0.2'); // reachable, but not one of the loopback names the mailer exempts
-    const errors = [];
-    vi.spyOn(console, 'error').mockImplementation((...a) => errors.push(a.join(' ')));
-    expect((await book(c)).status).toBe(201);
-    await vi.waitFor(() => expect(errors.join('\n')).toMatch(/STARTTLS/i), { timeout: 5000 });
+    const logs = captureLogs();
+    try {
+      expect((await book(c)).status).toBe(201);
+      await vi.waitFor(() => expect(logs.text()).toMatch(/booking email failed.*STARTTLS|STARTTLS.*booking email failed/i), { timeout: 5000 });
+    } finally {
+      logs.restore();
+    }
     expect(sink.messages).toHaveLength(0);
   });
 });

@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { config } from '../config/env.js';
+import { logger } from '../infra/logger.js';
 
 // Created on first use, after the configuration is loaded (BUG-08: the transport used to be
 // built at import time, before dotenv ran, so SMTP settings in .env were ignored).
@@ -45,7 +46,7 @@ export function escapeHtml(value) {
 async function deliver({ to, subject, html }) {
   const { smtp } = config();
   if (!smtp) {
-    console.log(`📧 SMTP غير مُعدّ؛ لم تُرسل رسالة "${subject}"`);
+    logger.info({ subject }, 'SMTP not configured; email not sent');
     return;
   }
   await getTransport(smtp).sendMail({ from: smtp.from, to, subject, html });

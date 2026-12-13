@@ -4,6 +4,7 @@ import { startSmtpSink } from './smtpSink.js';
 import { Appointment } from '../src/models/Appointment.js';
 import { resetConfig } from '../src/config/env.js';
 import { clinicLocalToUtc } from '../src/utils/clinicTime.js';
+import { captureLogs } from '../src/infra/logger.js';
 
 useTestDb();
 
@@ -25,10 +26,13 @@ async function smtpDown() {
   resetConfig();
 }
 
+let logs;
+afterEach(() => logs?.restore());
+
+/** Collects the API's log lines; returns an array whose join() is the error messages logged. */
 function captureErrors() {
-  const errors = [];
-  vi.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.map(String).join(' ')));
-  return errors;
+  logs = captureLogs();
+  return { join: () => logs.lines.filter((l) => l.level === 'error').map((l) => JSON.stringify(l)).join('\n') };
 }
 
 describe('P0-09: a mail failure never fails a committed operation (BUG-04)', () => {
@@ -41,7 +45,7 @@ describe('P0-09: a mail failure never fails a committed operation (BUG-04)', () 
       .send({ dentistId: c.general._id, serviceId: c.checkup._id, date, startTime: '10:00' });
     expect(res.status).toBe(201);
     expect(await Appointment.countDocuments({ date })).toBe(1);
-    await vi.waitFor(() => expect(errors.join('\n')).toMatch(/فشل/), { timeout: 5000 });
+    await vi.waitFor(() => expect(errors.join('\n')).toMatch(/email failed/), { timeout: 5000 });
   });
 
   it('staff bookings behave the same', async () => {
@@ -51,7 +55,7 @@ describe('P0-09: a mail failure never fails a committed operation (BUG-04)', () 
     const res = await api().post('/api/appointments/admin').set(bearer(c.receptionist))
       .send({ patientId: c.patient._id, dentistId: c.general._id, serviceId: c.checkup._id, date: '2027-01-10', startTime: '11:00' });
     expect(res.status).toBe(201);
-    await vi.waitFor(() => expect(errors.join('\n')).toMatch(/فشل/), { timeout: 5000 });
+    await vi.waitFor(() => expect(errors.join('\n')).toMatch(/email failed/), { timeout: 5000 });
   });
 
   it('forgot-password answers 202 with the usual body, so a mail failure reveals nothing', async () => {
@@ -62,7 +66,7 @@ describe('P0-09: a mail failure never fails a committed operation (BUG-04)', () 
     const unknown = await api().post('/api/password/forgot-password').send({ email: 'nobody@example.com' });
     expect(known.status).toBe(202);
     expect(known.body).toEqual(unknown.body);
-    await vi.waitFor(() => expect(errors.join('\n')).toMatch(/فشل/), { timeout: 5000 });
+    await vi.waitFor(() => expect(errors.join('\n')).toMatch(/email failed/), { timeout: 5000 });
     expect(errors.join('\n')).not.toMatch(/token=/);
   });
 });

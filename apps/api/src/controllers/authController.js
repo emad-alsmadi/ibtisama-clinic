@@ -7,6 +7,7 @@ import { config } from '../config/env.js';
 import { signToken, newResetToken, hashResetToken } from '../utils/jwt.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
 import { sendPasswordResetEmail } from '../utils/email.js';
+import { audit } from '../infra/audit.js';
 
 // Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
 const { trusted } = mongoose;
@@ -60,6 +61,7 @@ export const register = asyncHandler(async (req, res) => {
 
   const hashed = await bcrypt.hash(value.password, 12);
   const user = await User.create({ ...value, password: hashed, roles: ['patient'] });
+  await audit(req, 'auth.registered', { actor: user._id, actorRoles: user.roles, subject: user._id, subjectType: 'User' });
   const token = signToken({ userId: user._id.toString(), roles: user.roles });
 
   res.cookie('token', token, {
@@ -77,10 +79,23 @@ export const login = asyncHandler(async (req, res) => {
   if (error) throw new ApiError(400, error.details[0].message);
 
   const user = await User.findOne({ email: value.email }).select('+password');
-  if (!user) throw new ApiError(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+  if (!user) {
+    await audit(req, 'auth.login_failed', { outcome: 'failure', email: value.email, details: { reason: 'unknown_email' } });
+    throw new ApiError(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+  }
 
   const valid = await bcrypt.compare(value.password, user.password);
-  if (!valid) throw new ApiError(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+  if (!valid) {
+    await audit(req, 'auth.login_failed', {
+      outcome: 'failure',
+      email: value.email,
+      subject: user._id,
+      subjectType: 'User',
+      details: { reason: 'bad_password' },
+    });
+    throw new ApiError(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+  }
+  await audit(req, 'auth.login_succeeded', { actor: user._id, actorRoles: user.roles, email: value.email });
 
   const token = signToken({ userId: user._id.toString(), roles: user.roles });
 
@@ -118,6 +133,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
 
   const user = await User.findByIdAndUpdate(req.user.userId, value, { new: true });
   if (!user) throw new ApiError(404, 'المستخدم غير موجود');
+  await audit(req, 'user.profile_updated', { subject: user._id, subjectType: 'User', details: { fields: Object.keys(value) } });
   sendSuccess(res, sanitizeUser(user), 'تم تحديث الملف الشخصي');
 });
 
@@ -147,9 +163,15 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     // would reveal which addresses have accounts.
     const resetUrl = `${config().clientUrl}/reset-password?token=${token}`;
     sendPasswordResetEmail(user.email, resetUrl).catch((err) => {
-      console.error(`إرسال رسالة إعادة التعيين فشل: ${err.message}`);
+      req.log.error({ err: { message: err.message, code: err.code } }, 'password reset email failed');
     });
   }
+  await audit(req, 'auth.password_reset_requested', {
+    email: value.email,
+    subject: user?._id,
+    subjectType: user ? 'User' : undefined,
+    details: { accountExists: Boolean(user) },
+  });
 
   sendSuccess(res, null, FORGOT_PASSWORD_REPLY, 202);
 });
@@ -178,7 +200,11 @@ export const resetPassword = asyncHandler(async (req, res) => {
     { resetTokenHash: hashResetToken(value.token), resetTokenExpiry: trusted({ $gt: new Date() }) },
     { $set: { password: passwordHash }, $unset: { resetTokenHash: 1, resetTokenExpiry: 1 } },
   );
-  if (!user) throw new ApiError(400, INVALID_RESET_LINK);
+  if (!user) {
+    await audit(req, 'auth.password_reset_failed', { outcome: 'failure', details: { reason: 'invalid_or_expired_link' } });
+    throw new ApiError(400, INVALID_RESET_LINK);
+  }
+  await audit(req, 'auth.password_reset_completed', { actor: user._id, subject: user._id, subjectType: 'User' });
 
   sendSuccess(res, null, 'تم إعادة تعيين كلمة المرور بنجاح');
 });

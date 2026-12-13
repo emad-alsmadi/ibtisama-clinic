@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { config } from './env.js';
+import { logger } from '../infra/logger.js';
 
 // Set once, before any model is queried. db.js is imported by app.js, so tests get the same settings.
 // sanitizeFilter: a request value such as {"$regex": "^a"} is matched as a literal, never run as an
@@ -12,13 +13,13 @@ mongoose.set('runValidators', true);
 
 export async function connectDB() {
   await mongoose.connect(config().mongoUri);
-  console.log('✓ MongoDB متصل');
+  logger.info('MongoDB connected');
 
   // Booking runs in a transaction, which a standalone mongod rejects. Say so at startup rather
   // than on the first booking.
   const hello = await mongoose.connection.db.admin().command({ hello: 1 });
   if (!hello.setName && hello.msg !== 'isdbgrid') {
-    console.error('✗ MongoDB ليس replica set: الحجز سيفشل. شغّل mongod مع --replSet rs0 ثم rs.initiate()، أو استخدم Atlas.');
+    logger.error('MongoDB is not a replica set: booking will fail. Start mongod with --replSet rs0 and run rs.initiate(), or use Atlas.');
   }
 }
 

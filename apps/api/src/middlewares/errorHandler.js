@@ -1,6 +1,7 @@
 import { ApiError } from '../utils/apiResponse.js';
+import { logger } from '../infra/logger.js';
 
-export function errorHandler(err, _req, res, _next) {
+export function errorHandler(err, req, res, _next) {
   if (err instanceof ApiError) {
     const body = { success: false, message: err.message };
     if (err.code) body.code = err.code;
@@ -21,7 +22,7 @@ export function errorHandler(err, _req, res, _next) {
     });
   }
 
-  console.error(err);
+  (req.log ?? logger).error({ err }, 'unhandled error');
   return res.status(500).json({ success: false, message: 'حدث خطأ في الخادم' });
 }
 

@@ -10,6 +10,7 @@ import mongoose from 'mongoose';
 import { afterEach, describe, expect, inject, it, vi } from 'vitest';
 import { readConfig, resetConfig } from '../src/config/env.js';
 import { User } from '../src/models/User.js';
+import { captureLogs } from '../src/infra/logger.js';
 import { api, bearer, PASSWORD, seedClinic, useTestDb } from './helpers.js';
 import { startSmtpSink } from './smtpSink.js';
 
@@ -157,6 +158,7 @@ describe('password reset tokens (SEC-04)', () => {
     for (const level of ['log', 'info', 'warn', 'error']) {
       vi.spyOn(console, level).mockImplementation((...args) => logged.push(args.map(String).join(' ')));
     }
+    const logs = captureLogs(); // everything the API logger writes, at debug level
     await seedClinic();
     const token = await requestReset('patient@example.com');
 
@@ -175,7 +177,10 @@ describe('password reset tokens (SEC-04)', () => {
 
     const reuse = await api().post('/api/password/reset-password').send({ token, password: 'another-password-2' });
     expect(reuse.status).toBe(400);
+    logs.restore();
+    expect(logs.lines.length).toBeGreaterThan(0);
     expect(logged.join('\n')).not.toContain(token);
+    expect(logs.text()).not.toContain(token);
   });
 
   it('rejects an expired token', async () => {
