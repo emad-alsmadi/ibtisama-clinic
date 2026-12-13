@@ -4,12 +4,12 @@ import Joi from 'joi';
 import { Appointment } from '../models/Appointment.js';
 import { User } from '../models/User.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
-import { canCancelAppointment } from '../utils/slots.js';
+import { canCancelAppointment, getDayOfWeek } from '../utils/slots.js';
 import { sendAppointmentConfirmation } from '../utils/email.js';
 import { isStaff } from '../config/permissions.js';
 import { config } from '../config/env.js';
 import { assertTransition } from '../domain/appointmentStatus.js';
-import { clinicToday } from '../utils/clinicTime.js';
+import { addDays, clinicToday } from '../utils/clinicTime.js';
 import {
   bookAppointment,
   computeAvailableSlots,
@@ -193,7 +193,10 @@ export const completeAppointment = asyncHandler(async (req, res) => {
 
 export const getDashboardStats = asyncHandler(async (_req, res) => {
   const today = clinicToday();
-  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+  // "This week" is the clinic's calendar week, Sunday to Saturday, by appointment date. It used to
+  // be "from 7 days ago onwards", which also counted every future booking (BUG-10).
+  const weekStart = addDays(today, -getDayOfWeek(today));
+  const weekEnd = addDays(weekStart, 6);
 
   const [todayAppointments, weekCount, topServices] = await Promise.all([
     Appointment.find({ date: today, status: trusted({ $nin: ['cancelled'] }) })
@@ -201,9 +204,9 @@ export const getDashboardStats = asyncHandler(async (_req, res) => {
       .populate('dentist', 'fullName')
       .populate('service', 'name')
       .sort({ startTime: 1 }),
-    Appointment.countDocuments({ date: trusted({ $gte: weekAgo }), status: trusted({ $nin: ['cancelled'] }) }),
+    Appointment.countDocuments({ date: trusted({ $gte: weekStart, $lte: weekEnd }), status: trusted({ $ne: 'cancelled' }) }),
     Appointment.aggregate([
-      { $match: { date: { $gte: weekAgo }, status: { $nin: ['cancelled'] } } },
+      { $match: { date: { $gte: weekStart, $lte: weekEnd }, status: { $ne: 'cancelled' } } },
       { $group: { _id: '$service', count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: 5 },
@@ -220,7 +223,7 @@ export const getDashboardStats = asyncHandler(async (_req, res) => {
     ]),
   ]);
 
-  sendSuccess(res, { todayAppointments, weekCount, topServices });
+  sendSuccess(res, { todayAppointments, weekCount, weekStart, weekEnd, topServices });
 });
 
 const staffNotesSchema = Joi.object({

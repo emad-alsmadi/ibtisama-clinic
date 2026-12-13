@@ -84,7 +84,10 @@ export function useDashboardStats() {
     queryFn: async () => {
       const { data } = await api.get<{ data: {
         todayAppointments: Appointment[];
+        /** Non-cancelled appointments dated in the clinic's current week (Sunday to Saturday). */
         weekCount: number;
+        weekStart: string;
+        weekEnd: string;
         topServices: { name: string; count: number }[];
       } }>('/appointments/dashboard');
       return data.data;

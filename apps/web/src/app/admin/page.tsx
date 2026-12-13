@@ -23,7 +23,7 @@ export default function AdminDashboard() {
         <div className="glass-card p-6 glow-teal">
           <div className="flex items-center gap-3 mb-2">
             <Calendar className="w-5 h-5 text-medical-teal" />
-            <span className="text-sm text-trust-navy/60">حجوزات هذا الأسبوع</span>
+            <span className="text-sm text-trust-navy/60">مواعيد هذا الأسبوع (الأحد–السبت)</span>
           </div>
           <p className="text-3xl font-bold text-trust-navy">{data?.weekCount || 0}</p>
         </div>
@@ -65,7 +65,7 @@ export default function AdminDashboard() {
 
         <div className="glass-card p-6 glow-teal">
           <h2 className="font-bold text-trust-navy mb-4 flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-clinical-blue" /> أكثر الخدمات طلباً
+            <BarChart3 className="w-5 h-5 text-clinical-blue" /> أكثر الخدمات طلباً هذا الأسبوع
           </h2>
           {data?.topServices?.length ? (
             <div className="space-y-3">
