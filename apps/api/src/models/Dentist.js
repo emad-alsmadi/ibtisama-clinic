@@ -1,11 +1,22 @@
 import mongoose, { Schema } from 'mongoose';
+import { parseTime, SLOT_MINUTES, TIME_PATTERN } from '../utils/slots.js';
 
 const workingDaySchema = new Schema(
   {
     day: { type: Number, required: true, min: 0, max: 6 },
-    startTime: { type: String, required: true },
-    endTime: { type: String, required: true },
-    slotMinutes: { type: Number, default: 30 },
+    startTime: { type: String, required: true, match: TIME_PATTERN },
+    endTime: {
+      type: String,
+      required: true,
+      match: TIME_PATTERN,
+      validate: {
+        validator(endTime) {
+          return !TIME_PATTERN.test(this.startTime ?? '') || parseTime(endTime) > parseTime(this.startTime);
+        },
+        message: 'endTime must be after startTime',
+      },
+    },
+    slotMinutes: { type: Number, default: 30, enum: SLOT_MINUTES },
   },
   { _id: false }
 );
@@ -19,7 +30,13 @@ const dentistSchema = new Schema(
     yearsExperience: { type: Number, default: 0 },
     rating: { type: Number, default: 4.5, min: 0, max: 5 },
     isActive: { type: Boolean, default: true },
-    workingDays: [workingDaySchema],
+    workingDays: {
+      type: [workingDaySchema],
+      validate: {
+        validator: (days) => new Set(days.map((d) => d.day)).size === days.length,
+        message: 'each day may appear only once in workingDays',
+      },
+    },
     services: [{ type: Schema.Types.ObjectId, ref: 'Service' }],
   },
   { timestamps: true }

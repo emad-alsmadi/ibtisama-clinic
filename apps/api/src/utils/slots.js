@@ -1,3 +1,9 @@
+/** "HH:MM", 00:00-23:59. */
+export const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Slot lengths a dentist's day can be divided into. */
+export const SLOT_MINUTES = Object.freeze([10, 15, 20, 30, 45, 60]);
+const MINUTES_PER_DAY = 24 * 60;
+
 export function parseTime(time) {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
@@ -24,7 +30,16 @@ export function generateSlots(workingDay, serviceDuration, bookedRanges, blocked
   const end = parseTime(workingDay.endTime);
   const step = workingDay.slotMinutes;
 
-  for (let t = start; t + serviceDuration <= end; t += step) {
+  // A step of 0 (or NaN, or negative) used to spin this loop forever and freeze the API (SEC-09).
+  // Validation now keeps such values out of the database; this guards rows written before it.
+  if (!Number.isInteger(step) || step <= 0) {
+    throw new Error(`Invalid slotMinutes ${JSON.stringify(step)} for working day ${workingDay.day}`);
+  }
+  if (!Number.isInteger(serviceDuration) || serviceDuration <= 0) {
+    throw new Error(`Invalid service duration ${JSON.stringify(serviceDuration)}`);
+  }
+
+  for (let t = start, i = 0; t + serviceDuration <= end && i < MINUTES_PER_DAY; t += step, i += 1) {
     const slotStart = formatTime(t);
     const slotEnd = formatTime(t + serviceDuration);
 

@@ -6,7 +6,7 @@ import { Service } from '../models/Service.js';
 import { Appointment } from '../models/Appointment.js';
 import { BlockedSlot } from '../models/BlockedSlot.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
-import { generateSlots, getDayOfWeek } from '../utils/slots.js';
+import { generateSlots, getDayOfWeek, parseTime, SLOT_MINUTES, TIME_PATTERN } from '../utils/slots.js';
 
 // Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
 const { trusted } = mongoose;
@@ -19,14 +19,18 @@ const dentistSchema = Joi.object({
   yearsExperience: Joi.number().min(0),
   rating: Joi.number().min(0).max(5),
   isActive: Joi.boolean(),
-  workingDays: Joi.array().items(
-    Joi.object({
-      day: Joi.number().min(0).max(6).required(),
-      startTime: Joi.string().required(),
-      endTime: Joi.string().required(),
-      slotMinutes: Joi.number().default(30),
-    })
-  ),
+  workingDays: Joi.array()
+    .items(
+      Joi.object({
+        day: Joi.number().integer().min(0).max(6).required(),
+        startTime: Joi.string().pattern(TIME_PATTERN).required(),
+        endTime: Joi.string().pattern(TIME_PATTERN).required(),
+        slotMinutes: Joi.number().valid(...SLOT_MINUTES).default(30),
+      }).custom((wd, helpers) =>
+        parseTime(wd.endTime) > parseTime(wd.startTime) ? wd : helpers.message('وقت نهاية الدوام يجب أن يكون بعد وقت بدايته')
+      )
+    )
+    .unique('day'),
   services: Joi.array().items(Joi.string()),
 });
 
