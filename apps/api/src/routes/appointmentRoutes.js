@@ -22,7 +22,7 @@ router.get('/slots/available', getAvailableSlots);
 
 router.get('/dashboard', authenticate, authorize('appointments:manage'), getDashboardStats);
 router.get('/patients', authenticate, authorize('users:read'), getPatients);
-router.patch('/patients/:id/notes', authenticate, authorize('users:read'), updatePatientNotes);
+router.patch('/patients/:id/notes', authenticate, authorize('patients:notes:write'), updatePatientNotes);
 router.get('/users/all', authenticate, requireRole('admin'), getUsers);
 
 router.post('/', authenticate, authorize('appointments:write'), createAppointment);

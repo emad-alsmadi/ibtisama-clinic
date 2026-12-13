@@ -7,6 +7,7 @@ export const ROLE_PERMISSIONS = {
     'services:read',
     'dentists:read',
     'users:read',
+    'patients:notes:write',
   ],
   admin: [
     'appointments:read',
@@ -18,6 +19,7 @@ export const ROLE_PERMISSIONS = {
     'dentists:write',
     'users:read',
     'users:write',
+    'patients:notes:write',
   ],
 };
 

@@ -133,11 +133,22 @@ export function useAdminBookAppointment() {
   });
 }
 
+export interface PatientSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  /** Written by the patient on their profile. */
+  medicalNotes?: string;
+  /** Written by clinic staff; never shown to the patient. */
+  staffNotes?: string;
+}
+
 export function usePatients() {
   return useQuery({
     queryKey: ['patients'],
     queryFn: async () => {
-      const { data } = await api.get<{ data: { id: string; fullName: string; email: string; phone: string; medicalNotes?: string }[] }>('/appointments/patients');
+      const { data } = await api.get<{ data: PatientSummary[] }>('/appointments/patients');
       return data.data;
     },
   });

@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import asyncHandler from 'express-async-handler';
+import Joi from 'joi';
 import { Appointment } from '../models/Appointment.js';
 import { User } from '../models/User.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
@@ -222,16 +223,35 @@ export const getDashboardStats = asyncHandler(async (_req, res) => {
   sendSuccess(res, { todayAppointments, weekCount, topServices });
 });
 
+const staffNotesSchema = Joi.object({
+  staffNotes: Joi.string().allow('').max(2000).required(),
+})
+  // The web client used to send `adminNotes`; accept it during the transition.
+  .rename('adminNotes', 'staffNotes');
+
+/** Staff notes about a patient: a separate field the patient can neither read nor overwrite (BUG-07, SEC-07). */
 export const updatePatientNotes = asyncHandler(async (req, res) => {
-  const { adminNotes } = req.body;
-  const user = await User.findByIdAndUpdate(req.params.id, { medicalNotes: adminNotes }, { new: true });
+  if (!/^[0-9a-f]{24}$/i.test(req.params.id)) throw new ApiError(400, 'معرف المريض غير صالح');
+  const { error, value } = staffNotesSchema.validate(req.body);
+  if (error) throw new ApiError(400, error.details[0].message);
+
+  const user = await User.findOneAndUpdate(
+    { _id: req.params.id, roles: 'patient' },
+    { $set: { staffNotes: value.staffNotes, staffNotesUpdatedAt: new Date(), staffNotesUpdatedBy: req.user.userId } },
+    { new: true, projection: '+staffNotes +staffNotesUpdatedAt' }
+  );
   if (!user) throw new ApiError(404, 'المريض غير موجود');
-  sendSuccess(res, { id: user._id, fullName: user.fullName, medicalNotes: user.medicalNotes });
+  sendSuccess(res, {
+    id: user._id,
+    fullName: user.fullName,
+    staffNotes: user.staffNotes,
+    staffNotesUpdatedAt: user.staffNotesUpdatedAt,
+  });
 });
 
 export const getPatients = asyncHandler(async (_req, res) => {
   const patients = await User.find({ roles: 'patient' })
-    .select('fullName email phone medicalNotes createdAt')
+    .select('fullName email phone medicalNotes +staffNotes +staffNotesUpdatedAt createdAt')
     .sort({ createdAt: -1 });
   sendSuccess(
     res,
@@ -241,6 +261,8 @@ export const getPatients = asyncHandler(async (_req, res) => {
       email: p.email,
       phone: p.phone,
       medicalNotes: p.medicalNotes,
+      staffNotes: p.staffNotes,
+      staffNotesUpdatedAt: p.staffNotesUpdatedAt,
       createdAt: p.createdAt,
     }))
   );

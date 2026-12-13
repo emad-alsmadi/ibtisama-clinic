@@ -11,7 +11,10 @@
 // 3. Replaces the unique index on {dentist, date, startTime} with one that ignores cancelled
 //    appointments (BUG-01), and adds the query indexes the models declare.
 // 4. Removes the plain-text `resetToken` left by the old reset flow (SEC-04).
-// 5. Warns about data the old code let in: overlapping bookings (BUG-02, BUG-05) and invalid
+// 5. Copies each patient's current medicalNotes into the new staffNotes, marked for review: until
+//    now staff notes and the patient's own notes shared one field, so the value cannot be
+//    attributed (BUG-07). The patient keeps their copy; staff keep theirs out of the patient's reach.
+// 6. Warns about data the old code let in: overlapping bookings (BUG-02, BUG-05) and invalid
 //    working hours (SEC-09). Those need a person to decide; nothing is changed for them.
 import 'dotenv/config';
 import mongoose from 'mongoose';
@@ -133,7 +136,20 @@ async function main() {
     }
   }
 
-  // 5. Warnings only
+  // 5. Notes split
+  const STAFF_NOTES_REVIEW = '[للمراجعة: نُسخت من الملاحظات الطبية قبل فصل ملاحظات الطاقم، وقد يكون كاتبها المريض أو الطاقم]';
+  const notesFilter = { roles: 'patient', medicalNotes: { $nin: [null, ''] }, staffNotes: { $exists: false } };
+  const toCopy = await users.countDocuments(notesFilter);
+  if (toCopy) {
+    say(`نسخ الملاحظات الطبية الحالية إلى staffNotes (للمراجعة) لـ ${toCopy} مريض`);
+    if (apply) {
+      await users.updateMany(notesFilter, [
+        { $set: { staffNotes: { $concat: [STAFF_NOTES_REVIEW, '\n', '$medicalNotes'] }, staffNotesUpdatedAt: '$$NOW' } },
+      ]);
+    }
+  }
+
+  // 6. Warnings only
   const overlaps = findOverlaps(active);
   if (overlaps.length) {
     console.warn(`⚠ ${overlaps.length} زوجاً من المواعيد النشطة المتداخلة (من قبل الإصلاح). راجعها مع العيادة:`);

@@ -20,16 +20,18 @@ export default function AdminPatientsPage() {
                 <th className="text-start p-3 font-semibold">الاسم</th>
                 <th className="text-start p-3 font-semibold">البريد</th>
                 <th className="text-start p-3 font-semibold">الهاتف</th>
-                <th className="text-start p-3 font-semibold">ملاحظات طبية</th>
+                <th className="text-start p-3 font-semibold">ملاحظات المريض</th>
+                <th className="text-start p-3 font-semibold">ملاحظات الطاقم</th>
               </tr>
             </thead>
             <tbody>
               {patients?.map((p) => (
-                <tr key={p.id || (p as { _id?: string })._id} className="border-b border-border-soft/20">
+                <tr key={p.id} className="border-b border-border-soft/20">
                   <td className="p-3 font-medium">{p.fullName}</td>
                   <td className="p-3 text-trust-navy/60">{p.email}</td>
                   <td className="p-3 text-trust-navy/60">{p.phone}</td>
                   <td className="p-3 text-trust-navy/50 text-xs">{p.medicalNotes || '—'}</td>
+                  <td className="p-3 text-trust-navy/50 text-xs whitespace-pre-line">{p.staffNotes || '—'}</td>
                 </tr>
               ))}
             </tbody>
