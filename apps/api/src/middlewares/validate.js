@@ -28,7 +28,7 @@ export function validate({ params, query, body } = {}) {
       const input = req[part] ?? {};
       const { error, value } = schema.validate(input, { ...OPTIONS, stripUnknown: part === 'query' });
       if (error) {
-        const details = error.details.map((d) => ({ in: part, path: d.path.join('.'), message: d.message }));
+        const details = error.details.map((d) => ({ in: part, field: d.path.join('.'), message: d.message }));
         return next(new ApiError(400, details[0].message, 'validation_failed', details));
       }
       req[part] = value;

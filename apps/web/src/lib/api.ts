@@ -18,11 +18,41 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * An API failure, as the server described it (RFC 9457 problem details): `code` is stable and
+ * meant for branching (e.g. 'slot_taken'), `message` is Arabic text to show, `requestId` is what
+ * support needs to find the request in the logs.
+ */
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | undefined,
+    readonly code: string | undefined,
+    readonly requestId: string | undefined,
+    readonly errors: { in: string; field: string; message: string }[] = [],
+  ) {
+    super(message);
+    this.name = 'ApiRequestError';
+  }
+}
+
+interface ProblemBody {
+  message?: string;
+  detail?: string;
+  code?: string;
+  requestId?: string;
+  errors?: { in: string; field: string; message: string }[];
+}
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    const message = error.response?.data?.message || 'حدث خطأ غير متوقع';
-    return Promise.reject(new Error(message));
+    const body: ProblemBody | undefined = error.response?.data;
+    const status: number | undefined = error.response?.status;
+    let message = body?.message || body?.detail || (status ? 'حدث خطأ غير متوقع' : 'تعذّر الاتصال بالخادم');
+    // For server faults, give the user a reference they can quote to the clinic.
+    if (status && status >= 500 && body?.requestId) message += ` (رقم المرجع: ${body.requestId.slice(0, 8)})`;
+    return Promise.reject(new ApiRequestError(message, status, body?.code, body?.requestId, body?.errors));
   }
 );
 

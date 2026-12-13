@@ -15,7 +15,7 @@ export function authenticate(req, _res, next) {
     req.user = verifyToken(token);
     next();
   } catch {
-    next(new ApiError(401, 'رمز الدخول غير صالح أو منتهي الصلاحية'));
+    next(new ApiError(401, 'رمز الدخول غير صالح أو منتهي الصلاحية', 'invalid_token'));
   }
 }
 

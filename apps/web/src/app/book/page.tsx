@@ -14,13 +14,15 @@ import { useAvailableSlots, useCreateAppointment } from '@/hooks/appointments/us
 import { useToast } from '@/providers/ToastProvider';
 import { formatArabicDate, formatTimeArabic, getMinDate } from '@/lib/utils';
 import { cn } from '@/lib/utils';
-import type { Service, Dentist } from '@/lib/api';
+import { ApiRequestError, type Service, type Dentist } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, ChevronLeft, CheckCircle } from 'lucide-react';
 
 function BookingWizard() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
   const [step, setStep] = useState(1);
   // ?service= and ?dentist= only seed the first render; after that the wizard owns the choice.
@@ -54,6 +56,14 @@ function BookingWizard() {
       toast('تم حجز موعدك بنجاح!', 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'فشل الحجز', 'error');
+      // Someone else took the slot (or it just passed): show fresh availability and let the
+      // patient pick another time.
+      if (err instanceof ApiRequestError && ['slot_unavailable', 'slot_taken', 'slot_too_soon', 'slot_in_past'].includes(err.code ?? '')) {
+        setShowConfirm(false);
+        setStartTime('');
+        setStep(3);
+        queryClient.invalidateQueries({ queryKey: ['slots'] });
+      }
     }
   };
 

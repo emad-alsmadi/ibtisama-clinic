@@ -110,7 +110,7 @@ describe('P1-03: malformed input gives 400, never 500 (API-04, SEC-10, BUG-13)',
     const res = await req;
     expect(res.status, JSON.stringify(res.body)).toBe(400);
     expect(res.body).toMatchObject({ success: false, code: 'validation_failed' });
-    expect(res.body.details[0]).toMatchObject({ in: expect.any(String), path: expect.any(String), message: expect.any(String) });
+    expect(res.body.errors[0]).toMatchObject({ in: expect.any(String), field: expect.any(String), message: expect.any(String) });
     expect(res.body.message).toMatch(/[؀-ۿ]/); // Arabic, not Joi's English default
   });
 

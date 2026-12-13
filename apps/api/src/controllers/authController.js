@@ -29,7 +29,7 @@ export const register = asyncHandler(async (req, res) => {
   const value = req.body; // validated by the route
 
   const exists = await User.findOne({ email: value.email });
-  if (exists) throw new ApiError(409, 'البريد الإلكتروني مسجل مسبقاً');
+  if (exists) throw new ApiError(409, 'البريد الإلكتروني مسجل مسبقاً', 'email_taken');
 
   const hashed = await bcrypt.hash(value.password, 12);
   const user = await User.create({ ...value, password: hashed, roles: ['patient'] });
@@ -52,7 +52,7 @@ export const login = asyncHandler(async (req, res) => {
   const user = await User.findOne({ email: value.email }).select('+password');
   if (!user) {
     await audit(req, 'auth.login_failed', { outcome: 'failure', email: value.email, details: { reason: 'unknown_email' } });
-    throw new ApiError(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+    throw new ApiError(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة', 'invalid_credentials');
   }
 
   const valid = await bcrypt.compare(value.password, user.password);
@@ -64,7 +64,7 @@ export const login = asyncHandler(async (req, res) => {
       subjectType: 'User',
       details: { reason: 'bad_password' },
     });
-    throw new ApiError(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+    throw new ApiError(401, 'البريد الإلكتروني أو كلمة المرور غير صحيحة', 'invalid_credentials');
   }
   await audit(req, 'auth.login_succeeded', { actor: user._id, actorRoles: user.roles, email: value.email });
 
@@ -143,7 +143,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
   );
   if (!user) {
     await audit(req, 'auth.password_reset_failed', { outcome: 'failure', details: { reason: 'invalid_or_expired_link' } });
-    throw new ApiError(400, INVALID_RESET_LINK);
+    throw new ApiError(400, INVALID_RESET_LINK, 'invalid_reset_link');
   }
   await audit(req, 'auth.password_reset_completed', { actor: user._id, subject: user._id, subjectType: 'User' });
 
@@ -151,5 +151,5 @@ export const resetPassword = asyncHandler(async (req, res) => {
 });
 
 export const legacyResetLink = asyncHandler(async () => {
-  throw new ApiError(400, INVALID_RESET_LINK);
+  throw new ApiError(400, INVALID_RESET_LINK, 'invalid_reset_link');
 });

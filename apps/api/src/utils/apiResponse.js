@@ -1,7 +1,7 @@
 export class ApiError extends Error {
   /**
    * `code` is an optional machine-readable reason (e.g. 'invalid_transition'); `details` an optional
-   * list of per-field problems. Both are returned with the message.
+   * list of per-field problems ({ in, field, message }), returned as `errors`.
    */
   constructor(statusCode, message, code, details) {
     super(message);
