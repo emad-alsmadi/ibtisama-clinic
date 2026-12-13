@@ -11,4 +11,6 @@ const blockedSlotSchema = new Schema(
   { timestamps: true }
 );
 
+blockedSlotSchema.index({ dentist: 1, date: 1 }, { name: 'dentist_day' });
+
 export const BlockedSlot = mongoose.model('BlockedSlot', blockedSlotSchema);

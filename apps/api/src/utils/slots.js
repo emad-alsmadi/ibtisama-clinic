@@ -1,3 +1,5 @@
+import { clinicLocalToUtc } from './clinicTime.js';
+
 /** "HH:MM", 00:00-23:59. */
 export const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Slot lengths a dentist's day can be divided into. */
@@ -57,9 +59,8 @@ export function generateSlots(workingDay, serviceDuration, bookedRanges, blocked
   return slots;
 }
 
-export function canCancelAppointment(date, startTime, hoursBefore) {
-  const appointmentDate = new Date(`${date}T${startTime}:00`);
-  const now = new Date();
-  const diffHours = (appointmentDate.getTime() - now.getTime()) / (1000 * 60 * 60);
-  return diffHours >= hoursBefore;
+/** True while the appointment starts at least `hoursBefore` hours from now, in clinic time (BUG-11). */
+export function canCancelAppointment(date, startTime, hoursBefore, now = new Date()) {
+  const startsAt = clinicLocalToUtc(date, startTime);
+  return startsAt.getTime() - now.getTime() >= hoursBefore * 60 * 60 * 1000;
 }

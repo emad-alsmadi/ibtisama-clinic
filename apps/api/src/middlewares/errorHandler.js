@@ -2,7 +2,9 @@ import { ApiError } from '../utils/apiResponse.js';
 
 export function errorHandler(err, _req, res, _next) {
   if (err instanceof ApiError) {
-    return res.status(err.statusCode).json({ success: false, message: err.message });
+    const body = { success: false, message: err.message };
+    if (err.code) body.code = err.code;
+    return res.status(err.statusCode).json(body);
   }
 
   if (err.name === 'ValidationError') {
@@ -10,7 +12,13 @@ export function errorHandler(err, _req, res, _next) {
   }
 
   if (err.code === 11000) {
-    return res.status(409).json({ success: false, message: 'هذا الموعد محجوز بالفعل' });
+    // Only the appointments index means "slot taken"; other duplicates (email, slug) get a neutral message.
+    const slotTaken = err.keyPattern?.dentist && err.keyPattern?.startTime;
+    return res.status(409).json({
+      success: false,
+      message: slotTaken ? 'هذا الموعد محجوز بالفعل' : 'القيمة مستخدمة مسبقاً',
+      code: slotTaken ? 'slot_taken' : 'duplicate',
+    });
   }
 
   console.error(err);

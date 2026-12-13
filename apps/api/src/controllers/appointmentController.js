@@ -1,160 +1,78 @@
 import mongoose from 'mongoose';
 import asyncHandler from 'express-async-handler';
-import { Dentist } from '../models/Dentist.js';
-import { Service } from '../models/Service.js';
 import { Appointment } from '../models/Appointment.js';
-import { BlockedSlot } from '../models/BlockedSlot.js';
 import { User } from '../models/User.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
-import { addMinutes, canCancelAppointment, generateSlots, getDayOfWeek } from '../utils/slots.js';
+import { canCancelAppointment } from '../utils/slots.js';
 import { sendAppointmentConfirmation } from '../utils/email.js';
 import { isStaff } from '../config/permissions.js';
+import { config } from '../config/env.js';
+import { assertTransition } from '../domain/appointmentStatus.js';
+import { clinicToday } from '../utils/clinicTime.js';
+import {
+  bookAppointment,
+  computeAvailableSlots,
+  patientBookingSchema,
+  slotQuerySchema,
+  staffBookingSchema,
+} from '../services/booking.js';
 
 // Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
 const { trusted } = mongoose;
 
-async function computeAvailableSlots(dentistId, date, serviceId) {
-  const dentist = await Dentist.findById(dentistId);
-  if (!dentist) throw new ApiError(404, 'الطبيب غير موجود');
-
-  const service = await Service.findById(serviceId);
-  if (!service) throw new ApiError(404, 'الخدمة غير موجودة');
-
-  const dayOfWeek = getDayOfWeek(date);
-  const workingDay = dentist.workingDays.find((w) => w.day === dayOfWeek);
-  if (!workingDay) return [];
-
-  const [appointments, blocked] = await Promise.all([
-    Appointment.find({ dentist: dentistId, date, status: trusted({ $nin: ['cancelled'] }) }),
-    BlockedSlot.find({ dentist: dentistId, date }),
-  ]);
-
-  const bookedRanges = appointments.map((a) => ({ startTime: a.startTime, endTime: a.endTime }));
-  const blockedRanges = blocked.map((b) => ({ startTime: b.startTime, endTime: b.endTime }));
-
-  return generateSlots(workingDay, service.durationMinutes, bookedRanges, blockedRanges);
-}
-
 export const getAvailableSlots = asyncHandler(async (req, res) => {
-  const { dentistId, date, serviceId } = req.query;
-  if (!dentistId || !date || !serviceId) {
-    throw new ApiError(400, 'معرف الطبيب والتاريخ ومعرف الخدمة مطلوبة');
-  }
+  const { error, value } = slotQuerySchema.validate(req.query, { allowUnknown: true });
+  if (error) throw new ApiError(400, error.details[0].message);
 
-  const slots = await computeAvailableSlots(dentistId, date, serviceId);
+  const slots = await computeAvailableSlots(value);
   sendSuccess(res, { slots });
 });
 
-export const createAppointment = asyncHandler(async (req, res) => {
-  const { dentistId, serviceId, date, startTime, notes } = req.body;
-
-  if (!dentistId || !serviceId || !date || !startTime) {
-    throw new ApiError(400, 'جميع حقول الحجز مطلوبة');
-  }
-
-  const today = new Date().toISOString().split('T')[0];
-  if (date < today) throw new ApiError(400, 'لا يمكن الحجز في تاريخ ماضٍ');
-
-  const service = await Service.findById(serviceId);
-  if (!service || !service.isActive) throw new ApiError(404, 'الخدمة غير موجودة');
-
-  const dentist = await Dentist.findById(dentistId);
-  if (!dentist || !dentist.isActive) throw new ApiError(404, 'الطبيب غير موجود');
-
-  const slots = await computeAvailableSlots(dentistId, date, serviceId);
-  const slot = slots.find((s) => s.startTime === startTime && s.available);
-  if (!slot) throw new ApiError(409, 'هذا الموعد غير متاح');
-
-  const endTime = addMinutes(startTime, service.durationMinutes);
-  const autoConfirm = process.env.AUTO_CONFIRM === 'true';
-  const status = autoConfirm ? 'confirmed' : 'pending';
-
-  const appointment = await Appointment.create({
-    patient: req.user.userId,
-    dentist: dentistId,
-    service: serviceId,
-    date,
-    startTime,
-    endTime,
-    status,
-    notes,
-    confirmedAt: autoConfirm ? new Date() : undefined,
-  });
-
-  const populated = await Appointment.findById(appointment._id)
+const populateForResponse = (query) =>
+  query
     .populate('patient', 'fullName email phone')
     .populate('dentist', 'fullName specialty')
     .populate('service', 'name durationMinutes priceEstimate');
 
-  const patient = populated.patient;
-  await sendAppointmentConfirmation({
-    patientName: patient.fullName,
-    email: patient.email,
-    serviceName: populated.service.name,
-    dentistName: populated.dentist.fullName,
-    date,
-    startTime,
-    endTime,
-    status,
+/** The booking is already committed: a mail failure is logged, never returned to the client (BUG-04). */
+function notifyBooked(appointment) {
+  sendAppointmentConfirmation({
+    patientName: appointment.patient.fullName,
+    email: appointment.patient.email,
+    serviceName: appointment.service.name,
+    dentistName: appointment.dentist.fullName,
+    date: appointment.date,
+    startTime: appointment.startTime,
+    endTime: appointment.endTime,
+    status: appointment.status,
+  }).catch((err) => {
+    console.error(`إرسال رسالة تأكيد الموعد ${appointment._id} فشل: ${err.message}`);
   });
+}
 
-  sendSuccess(res, populated, 'تم حجز الموعد بنجاح', 201);
+export const createAppointment = asyncHandler(async (req, res) => {
+  const { error, value } = patientBookingSchema.validate(req.body);
+  if (error) throw new ApiError(400, error.details[0].message);
+
+  const created = await bookAppointment({ ...value, patientId: req.user.userId, byStaff: false });
+  const appointment = await populateForResponse(Appointment.findById(created._id));
+  notifyBooked(appointment);
+  sendSuccess(res, appointment, 'تم حجز الموعد بنجاح', 201);
 });
 
 export const createAdminAppointment = asyncHandler(async (req, res) => {
-  const { patientId, dentistId, serviceId, date, startTime, notes, adminNotes } = req.body;
+  const { error, value } = staffBookingSchema.validate(req.body);
+  if (error) throw new ApiError(400, error.details[0].message);
 
-  if (!patientId || !dentistId || !serviceId || !date || !startTime) {
-    throw new ApiError(400, 'جميع حقول الحجز مطلوبة');
-  }
-
-  const patient = await User.findById(patientId);
-  if (!patient) throw new ApiError(404, 'المريض غير موجود');
-
-  const service = await Service.findById(serviceId);
-  if (!service) throw new ApiError(404, 'الخدمة غير موجودة');
-
-  const slots = await computeAvailableSlots(dentistId, date, serviceId);
-  const slot = slots.find((s) => s.startTime === startTime && s.available);
-  if (!slot) throw new ApiError(409, 'هذا الموعد غير متاح');
-
-  const endTime = addMinutes(startTime, service.durationMinutes);
-
-  const appointment = await Appointment.create({
-    patient: patientId,
-    dentist: dentistId,
-    service: serviceId,
-    date,
-    startTime,
-    endTime,
-    status: 'confirmed',
-    notes,
-    adminNotes,
-    confirmedAt: new Date(),
-  });
-
-  const populated = await Appointment.findById(appointment._id)
-    .populate('patient', 'fullName email phone')
-    .populate('dentist', 'fullName specialty')
-    .populate('service', 'name');
-
-  await sendAppointmentConfirmation({
-    patientName: patient.fullName,
-    email: patient.email,
-    serviceName: service.name,
-    dentistName: populated.dentist.fullName,
-    date,
-    startTime,
-    endTime,
-    status: 'confirmed',
-  });
-
-  sendSuccess(res, populated, 'تم حجز الموعد للمريض', 201);
+  const created = await bookAppointment({ ...value, byStaff: true });
+  const appointment = await populateForResponse(Appointment.findById(created._id));
+  notifyBooked(appointment);
+  sendSuccess(res, appointment, 'تم حجز الموعد للمريض', 201);
 });
 
 export const getMyAppointments = asyncHandler(async (req, res) => {
   const { upcoming } = req.query;
-  const today = new Date().toISOString().split('T')[0];
+  const today = clinicToday();
   const filter = { patient: req.user.userId };
 
   if (upcoming === 'true') {
@@ -210,31 +128,46 @@ export const getAllAppointments = asyncHandler(async (req, res) => {
   sendSuccess(res, appointments);
 });
 
+/**
+ * Moves an appointment to a new status if the state machine allows it (BUG-05). The update only
+ * applies if the status is still the one we checked, so two staff clicks cannot both win.
+ */
+async function changeStatus(appointment, to, fields = {}) {
+  assertTransition(appointment.status, to);
+  const updated = await Appointment.findOneAndUpdate(
+    { _id: appointment._id, status: appointment.status },
+    { $set: { status: to, ...fields } },
+    { new: true }
+  );
+  if (!updated) throw new ApiError(409, 'تغيّرت حالة الموعد للتو، أعد تحميل الصفحة', 'status_changed');
+  return updated;
+}
+
 export const cancelAppointment = asyncHandler(async (req, res) => {
-  const { reason } = req.body;
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 500) : undefined;
   const appointment = await Appointment.findById(req.params.id);
 
   if (!appointment) throw new ApiError(404, 'الموعد غير موجود');
-  if (appointment.status === 'cancelled') throw new ApiError(400, 'الموعد ملغى بالفعل');
 
   const isOwner = appointment.patient.toString() === req.user.userId;
   const staff = isStaff(req.user.roles);
 
   if (!isOwner && !staff) throw new ApiError(403, 'ليس لديك صلاحية لإلغاء هذا الموعد');
 
+  assertTransition(appointment.status, 'cancelled');
   if (isOwner && !staff) {
-    const hoursBefore = parseInt(process.env.CANCEL_HOURS_BEFORE || '24');
+    const hoursBefore = config().cancelHoursBefore;
     if (!canCancelAppointment(appointment.date, appointment.startTime, hoursBefore)) {
       throw new ApiError(400, `لا يمكن الإلغاء قبل أقل من ${hoursBefore} ساعة من الموعد`);
     }
   }
 
-  appointment.status = 'cancelled';
-  appointment.cancellationReason = reason;
-  appointment.cancelledAt = new Date();
-  await appointment.save();
+  const cancelled = await changeStatus(appointment, 'cancelled', {
+    cancellationReason: reason,
+    cancelledAt: new Date(),
+  });
 
-  const populated = await Appointment.findById(appointment._id)
+  const populated = await Appointment.findById(cancelled._id)
     .populate('dentist', 'fullName')
     .populate('service', 'name');
 
@@ -245,25 +178,20 @@ export const confirmAppointment = asyncHandler(async (req, res) => {
   const appointment = await Appointment.findById(req.params.id);
   if (!appointment) throw new ApiError(404, 'الموعد غير موجود');
 
-  appointment.status = 'confirmed';
-  appointment.confirmedAt = new Date();
-  await appointment.save();
-
-  sendSuccess(res, appointment, 'تم تأكيد الموعد');
+  const confirmed = await changeStatus(appointment, 'confirmed', { confirmedAt: new Date() });
+  sendSuccess(res, confirmed, 'تم تأكيد الموعد');
 });
 
 export const completeAppointment = asyncHandler(async (req, res) => {
   const appointment = await Appointment.findById(req.params.id);
   if (!appointment) throw new ApiError(404, 'الموعد غير موجود');
 
-  appointment.status = 'completed';
-  await appointment.save();
-
-  sendSuccess(res, appointment, 'تم إكمال الموعد');
+  const completed = await changeStatus(appointment, 'completed');
+  sendSuccess(res, completed, 'تم إكمال الموعد');
 });
 
 export const getDashboardStats = asyncHandler(async (_req, res) => {
-  const today = new Date().toISOString().split('T')[0];
+  const today = clinicToday();
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
   const [todayAppointments, weekCount, topServices] = await Promise.all([

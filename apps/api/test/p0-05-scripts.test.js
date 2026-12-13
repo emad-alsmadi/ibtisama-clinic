@@ -1,38 +1,11 @@
-import { spawn } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import mongoose from 'mongoose';
-import { describe, expect, inject, it } from 'vitest';
-import { api, seedClinic, useTestDb } from './helpers.js';
+import { describe, expect, it } from 'vitest';
+import { api, runScript, seedClinic, useTestDb } from './helpers.js';
 import { User } from '../src/models/User.js';
 import { Service } from '../src/models/Service.js';
 import { Dentist } from '../src/models/Dentist.js';
 import { isLocalMongoUri } from '../scripts/lib/cli.js';
 
 useTestDb();
-
-const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-/** URI of this file's test database, as a script run from the command line would receive it. */
-function testDbUri() {
-  const url = new URL(inject('mongoUri'));
-  url.pathname = `/${mongoose.connection.name}`;
-  return url.toString();
-}
-
-function runScript(script, args = [], env = {}) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join('scripts', script), ...args], {
-      cwd: apiRoot,
-      env: { PATH: process.env.PATH, NODE_ENV: 'development', MONGODB_URI: testDbUri(), ...env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    child.stdout.on('data', (d) => { output += d; });
-    child.stderr.on('data', (d) => { output += d; });
-    child.on('exit', (code) => resolve({ code, output }));
-  });
-}
 
 const counts = async () => ({
   users: await User.countDocuments(),

@@ -28,8 +28,12 @@ export function isStaff(roles: string[]) {
   return roles.includes('admin') || roles.includes('receptionist');
 }
 
+/** The clinic's time zone; the API uses the same default (CLINIC_TZ). */
+export const CLINIC_TIME_ZONE = process.env.NEXT_PUBLIC_CLINIC_TZ || 'Asia/Riyadh';
+
+/** Today's date in the clinic, as YYYY-MM-DD. Not UTC: between 00:00 and 03:00 in Riyadh, UTC is still yesterday (BUG-03). */
 export function getMinDate() {
-  return new Date().toISOString().split('T')[0];
+  return new Intl.DateTimeFormat('en-CA', { timeZone: CLINIC_TIME_ZONE }).format(new Date());
 }
 
 export const TESTIMONIALS = [

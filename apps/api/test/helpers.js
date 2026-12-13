@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import supertest from 'supertest';
@@ -56,4 +59,28 @@ export async function seedClinic() {
     { fullName: 'د. جراح', specialty: 'جراحة فم', bio: 'x', workingDays: everyDay, services: [extraction._id] },
   ]);
   return { admin, receptionist, patient, otherPatient, checkup, extraction, whitening, general, surgeon };
+}
+
+const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** URI of this file's test database, as a script run from the command line would receive it. */
+export function testDbUri() {
+  const url = new URL(inject('mongoUri'));
+  url.pathname = `/${mongoose.connection.name}`;
+  return url.toString();
+}
+
+/** Runs apps/api/scripts/<script> in a child process against this file's test database. */
+export function runScript(script, args = [], env = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join('scripts', script), ...args], {
+      cwd: apiRoot,
+      env: { PATH: process.env.PATH, NODE_ENV: 'development', MONGODB_URI: testDbUri(), ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout.on('data', (d) => { output += d; });
+    child.stderr.on('data', (d) => { output += d; });
+    child.on('exit', (code) => resolve({ code, output }));
+  });
 }

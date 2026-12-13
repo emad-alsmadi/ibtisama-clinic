@@ -38,6 +38,8 @@ const dentistSchema = new Schema(
       },
     },
     services: [{ type: Schema.Types.ObjectId, ref: 'Service' }],
+    // Incremented by every booking: writing this document serialises bookings for one dentist (BUG-02).
+    bookingSeq: { type: Number, default: 0, select: false },
   },
   { timestamps: true }
 );

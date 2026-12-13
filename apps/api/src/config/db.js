@@ -13,6 +13,13 @@ mongoose.set('runValidators', true);
 export async function connectDB() {
   await mongoose.connect(config().mongoUri);
   console.log('✓ MongoDB متصل');
+
+  // Booking runs in a transaction, which a standalone mongod rejects. Say so at startup rather
+  // than on the first booking.
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  if (!hello.setName && hello.msg !== 'isdbgrid') {
+    console.error('✗ MongoDB ليس replica set: الحجز سيفشل. شغّل mongod مع --replSet rs0 ثم rs.initiate()، أو استخدم Atlas.');
+  }
 }
 
 export function getDbStatus() {

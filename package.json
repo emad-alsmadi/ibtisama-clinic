@@ -15,6 +15,7 @@
     "build": "npm run build -w @ibtisama/web",
     "seed:demo": "npm run seed:demo -w @ibtisama/api --",
     "create-admin": "npm run create-admin -w @ibtisama/api --",
+    "migrate:2026-12": "npm run migrate:2026-12 -w @ibtisama/api --",
     "test": "npm test -w @ibtisama/api"
   },
   "devDependencies": {

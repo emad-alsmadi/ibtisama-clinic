@@ -3,10 +3,9 @@ import asyncHandler from 'express-async-handler';
 import Joi from 'joi';
 import { Dentist } from '../models/Dentist.js';
 import { Service } from '../models/Service.js';
-import { Appointment } from '../models/Appointment.js';
-import { BlockedSlot } from '../models/BlockedSlot.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
-import { generateSlots, getDayOfWeek, parseTime, SLOT_MINUTES, TIME_PATTERN } from '../utils/slots.js';
+import { parseTime, SLOT_MINUTES, TIME_PATTERN } from '../utils/slots.js';
+import { computeAvailableSlots, slotQuerySchema } from '../services/booking.js';
 
 // Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
 const { trusted } = mongoose;
@@ -59,37 +58,15 @@ export const getDentistById = asyncHandler(async (req, res) => {
   sendSuccess(res, dentist);
 });
 
+// Same rules as GET /api/slots/available: one implementation (services/booking.js).
 export const getDentistAvailability = asyncHandler(async (req, res) => {
-  const { date, serviceId } = req.query;
-  if (!date || !serviceId) throw new ApiError(400, 'التاريخ ومعرف الخدمة مطلوبان');
+  const { error, value } = slotQuerySchema.validate(
+    { ...req.query, dentistId: req.params.id },
+    { allowUnknown: true }
+  );
+  if (error) throw new ApiError(400, error.details[0].message);
 
-  const dentist = await Dentist.findById(req.params.id);
-  if (!dentist) throw new ApiError(404, 'الطبيب غير موجود');
-
-  const service = await Service.findById(serviceId);
-  if (!service) throw new ApiError(404, 'الخدمة غير موجودة');
-
-  const dayOfWeek = getDayOfWeek(date);
-  const workingDay = dentist.workingDays.find((w) => w.day === dayOfWeek);
-
-  if (!workingDay) {
-    sendSuccess(res, { slots: [] });
-    return;
-  }
-
-  const [appointments, blocked] = await Promise.all([
-    Appointment.find({
-      dentist: dentist._id,
-      date,
-      status: trusted({ $nin: ['cancelled'] }),
-    }),
-    BlockedSlot.find({ dentist: dentist._id, date }),
-  ]);
-
-  const bookedRanges = appointments.map((a) => ({ startTime: a.startTime, endTime: a.endTime }));
-  const blockedRanges = blocked.map((b) => ({ startTime: b.startTime, endTime: b.endTime }));
-
-  const slots = generateSlots(workingDay, service.durationMinutes, bookedRanges, blockedRanges);
+  const slots = await computeAvailableSlots(value);
   sendSuccess(res, { slots });
 });
 

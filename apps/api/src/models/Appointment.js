@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import { ACTIVE_STATUSES } from '../domain/appointmentStatus.js';
 
 const appointmentSchema = new Schema(
   {
@@ -22,6 +23,13 @@ const appointmentSchema = new Schema(
   { timestamps: true }
 );
 
-appointmentSchema.index({ dentist: 1, date: 1, startTime: 1 }, { unique: true });
+// A slot start is unique only among appointments that hold it, so a cancelled slot can be booked
+// again (BUG-01). Existing databases get these indexes from scripts/migrate-indexes-2026-12.js.
+appointmentSchema.index(
+  { dentist: 1, date: 1, startTime: 1 },
+  { unique: true, name: 'uniq_active_slot', partialFilterExpression: { status: { $in: [...ACTIVE_STATUSES] } } }
+);
+appointmentSchema.index({ patient: 1, date: -1, startTime: -1 }, { name: 'patient_history' });
+appointmentSchema.index({ date: 1, startTime: 1 }, { name: 'by_date' });
 
 export const Appointment = mongoose.model('Appointment', appointmentSchema);
