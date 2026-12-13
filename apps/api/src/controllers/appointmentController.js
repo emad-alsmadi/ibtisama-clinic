@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 import asyncHandler from 'express-async-handler';
-import Joi from 'joi';
 import { Appointment } from '../models/Appointment.js';
 import { User } from '../models/User.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
@@ -11,22 +10,13 @@ import { audit } from '../infra/audit.js';
 import { config } from '../config/env.js';
 import { assertTransition } from '../domain/appointmentStatus.js';
 import { addDays, clinicToday } from '../utils/clinicTime.js';
-import {
-  bookAppointment,
-  computeAvailableSlots,
-  patientBookingSchema,
-  slotQuerySchema,
-  staffBookingSchema,
-} from '../services/booking.js';
+import { bookAppointment, computeAvailableSlots } from '../services/booking.js';
 
 // Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
 const { trusted } = mongoose;
 
 export const getAvailableSlots = asyncHandler(async (req, res) => {
-  const { error, value } = slotQuerySchema.validate(req.query, { allowUnknown: true });
-  if (error) throw new ApiError(400, error.details[0].message);
-
-  const slots = await computeAvailableSlots(value);
+  const slots = await computeAvailableSlots(req.query); // validated by the route
   sendSuccess(res, { slots });
 });
 
@@ -53,8 +43,7 @@ function notifyBooked(req, appointment) {
 }
 
 export const createAppointment = asyncHandler(async (req, res) => {
-  const { error, value } = patientBookingSchema.validate(req.body);
-  if (error) throw new ApiError(400, error.details[0].message);
+  const value = req.body; // validated by the route
 
   const created = await bookAppointment({ ...value, patientId: req.user.userId, byStaff: false });
   await audit(req, 'appointment.created', { subject: created._id, subjectType: 'Appointment', details: { byStaff: false, status: created.status } });
@@ -64,8 +53,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
 });
 
 export const createAdminAppointment = asyncHandler(async (req, res) => {
-  const { error, value } = staffBookingSchema.validate(req.body);
-  if (error) throw new ApiError(400, error.details[0].message);
+  const value = req.body; // validated by the route
 
   const created = await bookAppointment({ ...value, byStaff: true });
   await audit(req, 'appointment.created', {
@@ -157,7 +145,7 @@ async function changeStatus(req, appointment, to, fields = {}) {
 }
 
 export const cancelAppointment = asyncHandler(async (req, res) => {
-  const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 500) : undefined;
+  const { reason } = req.body; // validated by the route
   const appointment = await Appointment.findById(req.params.id);
 
   if (!appointment) throw new ApiError(404, 'الموعد غير موجود');
@@ -238,17 +226,9 @@ export const getDashboardStats = asyncHandler(async (_req, res) => {
   sendSuccess(res, { todayAppointments, weekCount, weekStart, weekEnd, topServices });
 });
 
-const staffNotesSchema = Joi.object({
-  staffNotes: Joi.string().allow('').max(2000).required(),
-})
-  // The web client used to send `adminNotes`; accept it during the transition.
-  .rename('adminNotes', 'staffNotes');
-
 /** Staff notes about a patient: a separate field the patient can neither read nor overwrite (BUG-07, SEC-07). */
 export const updatePatientNotes = asyncHandler(async (req, res) => {
-  if (!/^[0-9a-f]{24}$/i.test(req.params.id)) throw new ApiError(400, 'معرف المريض غير صالح');
-  const { error, value } = staffNotesSchema.validate(req.body);
-  if (error) throw new ApiError(400, error.details[0].message);
+  const value = req.body; // validated by the route
 
   const user = await User.findOneAndUpdate(
     { _id: req.params.id, roles: 'patient' },

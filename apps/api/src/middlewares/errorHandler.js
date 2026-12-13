@@ -5,6 +5,7 @@ export function errorHandler(err, req, res, _next) {
   if (err instanceof ApiError) {
     const body = { success: false, message: err.message };
     if (err.code) body.code = err.code;
+    if (err.details) body.details = err.details;
     return res.status(err.statusCode).json(body);
   }
 

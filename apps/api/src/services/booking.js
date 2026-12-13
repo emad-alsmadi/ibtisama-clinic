@@ -1,7 +1,6 @@
 // Availability and booking rules shared by the patient and staff booking paths (BUG-15).
 // Phase 0 shape: P2-02 grows this into the full BookingService.
 import mongoose from 'mongoose';
-import Joi from 'joi';
 import { Dentist } from '../models/Dentist.js';
 import { Service } from '../models/Service.js';
 import { Appointment } from '../models/Appointment.js';
@@ -9,39 +8,13 @@ import { BlockedSlot } from '../models/BlockedSlot.js';
 import { User } from '../models/User.js';
 import { config } from '../config/env.js';
 import { ApiError } from '../utils/apiResponse.js';
-import { addMinutes, generateSlots, getDayOfWeek, parseTime, TIME_PATTERN } from '../utils/slots.js';
-import { clinicLocalToUtc, clinicToday, isCalendarDate } from '../utils/clinicTime.js';
+import { addMinutes, generateSlots, getDayOfWeek, parseTime } from '../utils/slots.js';
+import { clinicLocalToUtc, clinicToday } from '../utils/clinicTime.js';
 
 const { trusted } = mongoose;
 
 /** Patients book at least this long before the start; staff may book any slot that has not started. */
 export const MIN_LEAD_MINUTES = 60;
-
-const objectId = Joi.string().hex().length(24);
-const calendarDate = Joi.string().custom((value, helpers) =>
-  isCalendarDate(value) ? value : helpers.message('التاريخ غير صالح')
-);
-const requiredMessages = { messages: { 'any.required': 'جميع حقول الحجز مطلوبة' } };
-
-export const slotQuerySchema = Joi.object({
-  dentistId: objectId.required(),
-  serviceId: objectId.required(),
-  date: calendarDate.required(),
-}).prefs({ messages: { 'any.required': 'معرف الطبيب والتاريخ ومعرف الخدمة مطلوبة' } });
-
-const bookingFields = {
-  dentistId: objectId.required(),
-  serviceId: objectId.required(),
-  date: calendarDate.required(),
-  startTime: Joi.string().pattern(TIME_PATTERN).required(),
-  notes: Joi.string().allow('').max(1000),
-};
-export const patientBookingSchema = Joi.object(bookingFields).prefs(requiredMessages);
-export const staffBookingSchema = Joi.object({
-  ...bookingFields,
-  patientId: objectId.required(),
-  adminNotes: Joi.string().allow('').max(2000),
-}).prefs(requiredMessages);
 
 const NOT_AVAILABLE = 'هذا الموعد غير متاح';
 

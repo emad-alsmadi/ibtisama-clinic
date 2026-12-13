@@ -1,43 +1,16 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import asyncHandler from 'express-async-handler';
-import Joi from 'joi';
 import { User } from '../models/User.js';
 import { config } from '../config/env.js';
 import { signToken, newResetToken, hashResetToken } from '../utils/jwt.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
 import { sendPasswordResetEmail } from '../utils/email.js';
 import { audit } from '../infra/audit.js';
+import { INVALID_RESET_LINK } from '../validation/schemas.js';
 
 // Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
 const { trusted } = mongoose;
-
-const registerSchema = Joi.object({
-  fullName: Joi.string().min(2).required().messages({
-    'string.min': 'الاسم يجب أن يكون حرفين على الأقل',
-    'any.required': 'الاسم الكامل مطلوب',
-  }),
-  email: Joi.string().email().required().messages({
-    'string.email': 'البريد الإلكتروني غير صالح',
-    'any.required': 'البريد الإلكتروني مطلوب',
-  }),
-  phone: Joi.string().min(9).required().messages({
-    'string.min': 'رقم الهاتف غير صالح',
-    'any.required': 'رقم الهاتف مطلوب',
-  }),
-  password: Joi.string().min(6).required().messages({
-    'string.min': 'كلمة المرور يجب أن تكون 6 أحرف على الأقل',
-    'any.required': 'كلمة المرور مطلوبة',
-  }),
-});
-
-const loginSchema = Joi.object({
-  email: Joi.string().email().required().messages({
-    'string.email': 'البريد الإلكتروني غير صالح',
-    'any.required': 'البريد الإلكتروني مطلوب',
-  }),
-  password: Joi.string().required().messages({ 'any.required': 'كلمة المرور مطلوبة' }),
-});
 
 function sanitizeUser(user) {
   return {
@@ -53,8 +26,7 @@ function sanitizeUser(user) {
 }
 
 export const register = asyncHandler(async (req, res) => {
-  const { error, value } = registerSchema.validate(req.body);
-  if (error) throw new ApiError(400, error.details[0].message);
+  const value = req.body; // validated by the route
 
   const exists = await User.findOne({ email: value.email });
   if (exists) throw new ApiError(409, 'البريد الإلكتروني مسجل مسبقاً');
@@ -75,8 +47,7 @@ export const register = asyncHandler(async (req, res) => {
 });
 
 export const login = asyncHandler(async (req, res) => {
-  const { error, value } = loginSchema.validate(req.body);
-  if (error) throw new ApiError(400, error.details[0].message);
+  const value = req.body; // validated by the route
 
   const user = await User.findOne({ email: value.email }).select('+password');
   if (!user) {
@@ -121,15 +92,7 @@ export const getProfile = asyncHandler(async (req, res) => {
 });
 
 export const updateProfile = asyncHandler(async (req, res) => {
-  const schema = Joi.object({
-    fullName: Joi.string().min(2),
-    phone: Joi.string().min(9),
-    dateOfBirth: Joi.date().allow(null),
-    medicalNotes: Joi.string().allow('', null),
-  });
-
-  const { error, value } = schema.validate(req.body);
-  if (error) throw new ApiError(400, error.details[0].message);
+  const value = req.body; // validated by the route
 
   const user = await User.findByIdAndUpdate(req.user.userId, value, { new: true });
   if (!user) throw new ApiError(404, 'المستخدم غير موجود');
@@ -137,19 +100,11 @@ export const updateProfile = asyncHandler(async (req, res) => {
   sendSuccess(res, sanitizeUser(user), 'تم تحديث الملف الشخصي');
 });
 
-const forgotPasswordSchema = Joi.object({
-  email: Joi.string().trim().lowercase().email().required().messages({
-    'string.email': 'البريد الإلكتروني غير صالح',
-    'any.required': 'البريد الإلكتروني مطلوب',
-  }),
-});
-
 // The same status and body whether or not the address has an account (SEC-03, SEC-12).
 const FORGOT_PASSWORD_REPLY = 'إذا كان البريد مسجلاً، ستصلك رسالة إعادة التعيين';
 
 export const forgotPassword = asyncHandler(async (req, res) => {
-  const { error, value } = forgotPasswordSchema.validate(req.body);
-  if (error) throw new ApiError(400, error.details[0].message);
+  const value = req.body; // validated by the route
 
   const user = await User.findOne({ email: value.email });
   if (user) {
@@ -176,22 +131,8 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   sendSuccess(res, null, FORGOT_PASSWORD_REPLY, 202);
 });
 
-const resetPasswordSchema = Joi.object({
-  token: Joi.string().pattern(/^[A-Za-z0-9_-]{43}$/).required(),
-  password: Joi.string().min(6).required().messages({
-    'string.min': 'كلمة المرور يجب أن تكون 6 أحرف على الأقل',
-    'any.required': 'كلمة المرور مطلوبة',
-  }),
-});
-
-const INVALID_RESET_LINK = 'رابط إعادة التعيين غير صالح أو منتهي، اطلب رابطاً جديداً';
-
 export const resetPassword = asyncHandler(async (req, res) => {
-  const { error, value } = resetPasswordSchema.validate(req.body);
-  if (error) {
-    const passwordProblem = error.details[0].path[0] === 'password';
-    throw new ApiError(400, passwordProblem ? error.details[0].message : INVALID_RESET_LINK);
-  }
+  const value = req.body; // validated by the route; a malformed token already gave INVALID_RESET_LINK
 
   const passwordHash = await bcrypt.hash(value.password, 12);
   // One atomic step finds the token by its hash, checks expiry and consumes it, so a token
