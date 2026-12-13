@@ -10,7 +10,8 @@
     "dev:api": "npm run dev -w @ibtisama/api",
     "dev:web": "npm run dev -w @ibtisama/web",
     "build": "npm run build -w @ibtisama/web",
-    "seed": "npm run seed -w @ibtisama/api"
+    "seed": "npm run seed -w @ibtisama/api",
+    "test": "npm test -w @ibtisama/api"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

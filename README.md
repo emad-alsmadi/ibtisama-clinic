@@ -32,6 +32,18 @@ npm run dev:api   # http://localhost:5000
 npm run dev:web   # http://localhost:3000
 ```
 
+## الاختبارات
+
+```bash
+npm test   # اختبارات الـ API (Vitest + Supertest) على MongoDB في الذاكرة (replica set)
+```
+
+لا تحتاج الاختبارات إلى خادم MongoDB. في أول تشغيل تُنزَّل نسخة `mongod` تلقائياً؛ وإن كان `mongod` مثبتاً على جهازك يمكنك استخدامه بدلاً من التنزيل:
+
+```bash
+MONGOMS_SYSTEM_BINARY=$(which mongod) npm test
+```
+
 ## حسابات تجريبية (بعد seed)
 
 | الدور | البريد | كلمة المرور |
