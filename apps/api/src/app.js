@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { config } from './config/env.js';
+import './config/db.js';
 import { errorHandler, notFound } from './middlewares/errorHandler.js';
 import authRoutes from './routes/authRoutes.js';
 import passwordRoutes from './routes/passwordRoutes.js';
@@ -17,6 +18,9 @@ import healthRoutes from './routes/healthRoutes.js';
  */
 export function createApp() {
   const app = express();
+  // Plain key=value query strings only: `?category[$ne]=x` stays a key named "category[$ne]"
+  // instead of becoming an object that reaches a Mongo filter (SEC-03).
+  app.set('query parser', 'simple');
 
   app.use(
     cors({

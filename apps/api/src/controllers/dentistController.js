@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import asyncHandler from 'express-async-handler';
 import Joi from 'joi';
 import { Dentist } from '../models/Dentist.js';
@@ -6,6 +7,9 @@ import { Appointment } from '../models/Appointment.js';
 import { BlockedSlot } from '../models/BlockedSlot.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
 import { generateSlots, getDayOfWeek } from '../utils/slots.js';
+
+// Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
+const { trusted } = mongoose;
 
 const dentistSchema = Joi.object({
   fullName: Joi.string().required(),
@@ -30,7 +34,7 @@ export const getDentists = asyncHandler(async (req, res) => {
   const { specialty, serviceId, page = '1' } = req.query;
   const filter = { isActive: true };
 
-  if (specialty) filter.specialty = { $regex: specialty, $options: 'i' };
+  if (specialty) filter.specialty = trusted({ $regex: specialty, $options: 'i' });
   if (serviceId) filter.services = serviceId;
 
   const pageNum = Math.max(1, parseInt(page));
@@ -73,7 +77,7 @@ export const getDentistAvailability = asyncHandler(async (req, res) => {
     Appointment.find({
       dentist: dentist._id,
       date,
-      status: { $nin: ['cancelled'] },
+      status: trusted({ $nin: ['cancelled'] }),
     }),
     BlockedSlot.find({ dentist: dentist._id, date }),
   ]);

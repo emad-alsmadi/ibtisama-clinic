@@ -1,7 +1,11 @@
+import mongoose from 'mongoose';
 import asyncHandler from 'express-async-handler';
 import Joi from 'joi';
 import { Service } from '../models/Service.js';
 import { ApiError, sendSuccess } from '../utils/apiResponse.js';
+
+// Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
+const { trusted } = mongoose;
 
 const serviceSchema = Joi.object({
   name: Joi.string().required().messages({ 'any.required': 'اسم الخدمة مطلوب' }),
@@ -21,7 +25,7 @@ export const getServices = asyncHandler(async (req, res) => {
   const filter = { isActive: true };
 
   if (category) filter.category = category;
-  if (q) filter.name = { $regex: q, $options: 'i' };
+  if (q) filter.name = trusted({ $regex: q, $options: 'i' });
 
   const pageNum = Math.max(1, parseInt(page));
   const limitNum = Math.min(50, parseInt(limit));
@@ -68,7 +72,7 @@ export const getAllServicesAdmin = asyncHandler(async (req, res) => {
   const { category, q } = req.query;
   const filter = {};
   if (category) filter.category = category;
-  if (q) filter.name = { $regex: q, $options: 'i' };
+  if (q) filter.name = trusted({ $regex: q, $options: 'i' });
 
   const services = await Service.find(filter).sort({ name: 1 });
   sendSuccess(res, services);

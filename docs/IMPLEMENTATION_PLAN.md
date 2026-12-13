@@ -106,7 +106,7 @@ Explicitly **not** added: an ORM/ODM swap during Phase 2, a DI framework (plain 
 - **P0-01:** `npm test -w @ibtisama/api` runs with no external services. `app.js` exports `createApp()` and importing it opens no sockets. At least one passing test per Appendix A item, each **failing on `main`** and passing after its fix.
 - **P0-02:** Opening a PR runs the workflow, and a deliberate lint error fails it.
 - **P0-03:** Starting without `JWT_SECRET`, or with one shorter than 32 characters, exits with a clear message. A test signs a token with `dev-secret` and expects `401`. Mail sent through an SMTP sink configured via `.env` arrives. The reset token is 43 base64url characters; the DB stores only its SHA-256; reuse returns `400`; the logs contain no token (assert on the captured pino output); `/users` output has no `resetToken*` keys.
-- **P0-04:** `{"email":{"$regex":"^a"}}` gives `400`. Known and unknown emails get an identical `202` body. `?category[$ne]=x` returns 0 results, matching a literal `$ne` key.
+- **P0-04:** `{"email":{"$regex":"^a"}}` gives `400`. Known and unknown emails get an identical `202` body. `?category[$ne]=x` applies no operator: the simple query parser keeps it as an unknown key, so the list is unfiltered. A `$` object that reaches a model filter is wrapped in `$eq` and fails to cast instead of running. Mongoose 8.24 does not sanitize `countDocuments()`, so the query parser and Joi stay the first line of defence.
 - **P0-05:** `NODE_ENV=production npm run seed:demo` exits non-zero without touching data. `create-admin` rejects passwords under 12 characters.
 - **P0-06:** `slotMinutes: 0` gives `400`. A unit test calls `generateSlots` with step 0 and gets an exception within 10 ms, not a hang.
 - **P0-07:**

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import asyncHandler from 'express-async-handler';
 import { Dentist } from '../models/Dentist.js';
 import { Service } from '../models/Service.js';
@@ -8,6 +9,9 @@ import { ApiError, sendSuccess } from '../utils/apiResponse.js';
 import { addMinutes, canCancelAppointment, generateSlots, getDayOfWeek } from '../utils/slots.js';
 import { sendAppointmentConfirmation } from '../utils/email.js';
 import { isStaff } from '../config/permissions.js';
+
+// Query operators written here are trusted; sanitizeFilter turns any other `$` key into a literal.
+const { trusted } = mongoose;
 
 async function computeAvailableSlots(dentistId, date, serviceId) {
   const dentist = await Dentist.findById(dentistId);
@@ -21,7 +25,7 @@ async function computeAvailableSlots(dentistId, date, serviceId) {
   if (!workingDay) return [];
 
   const [appointments, blocked] = await Promise.all([
-    Appointment.find({ dentist: dentistId, date, status: { $nin: ['cancelled'] } }),
+    Appointment.find({ dentist: dentistId, date, status: trusted({ $nin: ['cancelled'] }) }),
     BlockedSlot.find({ dentist: dentistId, date }),
   ]);
 
@@ -154,10 +158,10 @@ export const getMyAppointments = asyncHandler(async (req, res) => {
   const filter = { patient: req.user.userId };
 
   if (upcoming === 'true') {
-    filter.date = { $gte: today };
-    filter.status = { $nin: ['cancelled', 'completed'] };
+    filter.date = trusted({ $gte: today });
+    filter.status = trusted({ $nin: ['cancelled', 'completed'] });
   } else if (upcoming === 'false') {
-    filter.$or = [{ date: { $lt: today } }, { status: { $in: ['completed', 'cancelled'] } }];
+    filter.$or = [{ date: trusted({ $lt: today }) }, { status: trusted({ $in: ['completed', 'cancelled'] }) }];
   }
 
   const appointments = await Appointment.find(filter)
@@ -192,7 +196,7 @@ export const getAllAppointments = asyncHandler(async (req, res) => {
   if (dentist) filter.dentist = dentist;
   if (status) filter.status = status;
   if (from || to) {
-    filter.date = {};
+    filter.date = trusted({});
     if (from) filter.date.$gte = from;
     if (to) filter.date.$lte = to;
   }
@@ -263,12 +267,12 @@ export const getDashboardStats = asyncHandler(async (_req, res) => {
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
   const [todayAppointments, weekCount, topServices] = await Promise.all([
-    Appointment.find({ date: today, status: { $nin: ['cancelled'] } })
+    Appointment.find({ date: today, status: trusted({ $nin: ['cancelled'] }) })
       .populate('patient', 'fullName phone')
       .populate('dentist', 'fullName')
       .populate('service', 'name')
       .sort({ startTime: 1 }),
-    Appointment.countDocuments({ date: { $gte: weekAgo }, status: { $nin: ['cancelled'] } }),
+    Appointment.countDocuments({ date: trusted({ $gte: weekAgo }), status: trusted({ $nin: ['cancelled'] }) }),
     Appointment.aggregate([
       { $match: { date: { $gte: weekAgo }, status: { $nin: ['cancelled'] } } },
       { $group: { _id: '$service', count: { $sum: 1 } } },
