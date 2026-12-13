@@ -13,7 +13,8 @@
     "dev:api": "npm run dev -w @ibtisama/api",
     "dev:web": "npm run dev -w @ibtisama/web",
     "build": "npm run build -w @ibtisama/web",
-    "seed": "npm run seed -w @ibtisama/api",
+    "seed:demo": "npm run seed:demo -w @ibtisama/api --",
+    "create-admin": "npm run create-admin -w @ibtisama/api --",
     "test": "npm test -w @ibtisama/api"
   },
   "devDependencies": {

@@ -1,11 +1,20 @@
-import dotenv from 'dotenv';
+// Demo data for local development: three accounts, eight services, four dentists.
+//
+//   npm run seed:demo                 refuses if the database already has users
+//   npm run seed:demo -- --reset      wipes users, services, dentists, appointments and blocked slots first
+//
+// It refuses to run when NODE_ENV=production, and against any database that is not on this
+// machine unless SEED_DEMO_ALLOW_REMOTE=true (for a throwaway dev container, never a shared DB).
+// The demo password is DEMO_PASSWORD if set, otherwise a random one printed at the end.
+import 'dotenv/config';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { connectDB } from './config/db.js';
-import { User } from './models/User.js';
-import { Service } from './models/Service.js';
-import { Dentist } from './models/Dentist.js';
-
-dotenv.config();
+import { User } from '../src/models/User.js';
+import { Service } from '../src/models/Service.js';
+import { Dentist } from '../src/models/Dentist.js';
+import { Appointment } from '../src/models/Appointment.js';
+import { BlockedSlot } from '../src/models/BlockedSlot.js';
+import { connect, describeUri, disconnect, fail, isLocalMongoUri, mongoUri, parseArgs, passwordProblem } from './lib/cli.js';
 
 const defaultWorkingDays = [
   { day: 0, startTime: '09:00', endTime: '17:00', slotMinutes: 30 },
@@ -90,33 +99,58 @@ const services = [
   },
 ];
 
+const DEMO_EMAILS = ['admin@ibtisama.com', 'reception@ibtisama.com', 'patient@ibtisama.com'];
+
 async function seed() {
-  await connectDB();
+  const args = parseArgs(process.argv.slice(2));
+  const uri = mongoUri();
 
-  console.log('🌱 بدء تعبئة البيانات...');
+  // Every refusal below happens before connecting, or before writing anything.
+  if (process.env.NODE_ENV === 'production') {
+    fail('seed:demo لا يعمل مع NODE_ENV=production. لإنشاء مدير استخدم: npm run create-admin', 2);
+  }
+  if (!isLocalMongoUri(uri) && process.env.SEED_DEMO_ALLOW_REMOTE !== 'true') {
+    fail(`قاعدة البيانات ليست على هذا الجهاز (${describeUri(uri)}). seed:demo مخصص لقواعد التطوير المحلية.`, 2);
+  }
+  const demoPassword = process.env.DEMO_PASSWORD || crypto.randomBytes(12).toString('base64url');
+  const problem = passwordProblem(demoPassword);
+  if (problem) fail(`DEMO_PASSWORD: ${problem}`, 2);
 
-  await Promise.all([User.deleteMany({}), Service.deleteMany({}), Dentist.deleteMany({})]);
+  await connect(uri);
+  if (!args.reset && (await User.estimatedDocumentCount()) > 0) {
+    await disconnect();
+    fail('قاعدة البيانات فيها مستخدمون. أعد التشغيل مع --reset لمسحها وتعبئتها من جديد.', 2);
+  }
 
-  const password = await bcrypt.hash('password123', 12);
+  console.log(`🌱 بدء تعبئة البيانات في ${describeUri(uri)}...`);
+
+  if (args.reset) {
+    await Promise.all(
+      [User, Service, Dentist, Appointment, BlockedSlot].map((model) => model.deleteMany({}))
+    );
+  }
+
+  const password = await bcrypt.hash(demoPassword, 12);
+  const [adminEmail, receptionEmail, patientEmail] = DEMO_EMAILS;
 
   await User.create([
     {
       fullName: 'مدير النظام',
-      email: 'admin@ibtisama.com',
+      email: adminEmail,
       phone: '0500000001',
       password,
       roles: ['admin'],
     },
     {
       fullName: 'موظف الاستقبال',
-      email: 'reception@ibtisama.com',
+      email: receptionEmail,
       phone: '0500000002',
       password,
       roles: ['receptionist'],
     },
     {
       fullName: 'أحمد المريض',
-      email: 'patient@ibtisama.com',
+      email: patientEmail,
       phone: '0500000003',
       password,
       roles: ['patient'],
@@ -170,10 +204,10 @@ async function seed() {
   ]);
 
   console.log('✓ تم تعبئة البيانات بنجاح');
-  console.log('  admin@ibtisama.com / password123');
-  console.log('  reception@ibtisama.com / password123');
-  console.log('  patient@ibtisama.com / password123');
-  process.exit(0);
+  for (const email of DEMO_EMAILS) console.log(`  ${email}`);
+  if (process.env.DEMO_PASSWORD) console.log('  كلمة المرور: قيمة DEMO_PASSWORD');
+  else console.log(`  كلمة المرور (عشوائية لهذا التشغيل): ${demoPassword}`);
+  await disconnect();
 }
 
 seed().catch((err) => {

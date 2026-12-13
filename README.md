@@ -17,9 +17,18 @@ npm install
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 
-# تعبئة قاعدة البيانات
-npm run seed
+# بيانات تجريبية في قاعدة تطوير محلية (يرفض العمل مع NODE_ENV=production أو قاعدة بعيدة)
+npm run seed:demo              # يرفض إن كانت القاعدة فيها مستخدمون
+npm run seed:demo -- --reset   # يمسح المستخدمين والخدمات والأطباء والمواعيد ثم يعبّئ
 ```
+
+### أول حساب مدير (للإنتاج أو أي قاعدة حقيقية)
+
+```bash
+npm run create-admin -- --email owner@clinic.example --name "اسم المدير" --phone 0500000000
+```
+
+يسأل عن كلمة المرور في الطرفية (أو يقرؤها من `ADMIN_PASSWORD`)، ولا تقل عن 12 حرفاً. لا تُمرَّر كلمة المرور كوسيط في سطر الأوامر.
 
 ## التشغيل
 
@@ -44,13 +53,15 @@ npm test   # اختبارات الـ API (Vitest + Supertest) على MongoDB ف�
 MONGOMS_SYSTEM_BINARY=$(which mongod) npm test
 ```
 
-## حسابات تجريبية (بعد seed)
+## حسابات تجريبية (بعد seed:demo)
 
-| الدور | البريد | كلمة المرور |
-|-------|--------|-------------|
-| مدير | admin@ibtisama.com | password123 |
-| استقبال | reception@ibtisama.com | password123 |
-| مريض | patient@ibtisama.com | password123 |
+| الدور | البريد |
+|-------|--------|
+| مدير | admin@ibtisama.com |
+| استقبال | reception@ibtisama.com |
+| مريض | patient@ibtisama.com |
+
+كلمة المرور واحدة للحسابات الثلاثة: قيمة `DEMO_PASSWORD` إن عيّنتها (12 حرفاً على الأقل)، وإلا فكلمة عشوائية يطبعها `seed:demo` في نهايته. كلمة المرور القديمة `password123` لم تعد مستخدمة؛ إن سبق تشغيل seed على قاعدة مشتركة فغيّر كلمات مرور هذه الحسابات أو احذفها.
 
 ## البنية
 
