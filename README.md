@@ -4,8 +4,8 @@
 
 ## المتطلبات
 
-- Node.js 18+
-- MongoDB 6+
+- Node.js 22.12+ (انظر `.nvmrc`)
+- MongoDB 6+ (يُفضَّل replica set؛ الحجز يستخدم المعاملات transactions بدءاً من المرحلة صفر)
 
 ## التثبيت
 
@@ -58,7 +58,7 @@ MONGOMS_SYSTEM_BINARY=$(which mongod) npm test
 ibtisama-clinic/
 ├── apps/
 │   ├── api/          Express + MongoDB + JWT (JavaScript)
-│   └── web/          Next.js 15+ App Router (RTL)
+│   └── web/          Next.js 16 App Router (RTL)
 └── package.json      Monorepo workspaces
 ```
 
@@ -72,6 +72,8 @@ ibtisama-clinic/
 - `GET /dentists` — الأطباء
 - `GET /slots/available` — الفترات المتاحة
 - `POST /appointments` — حجز موعد (JWT)
+
+> **شهادات الشبكة:** إن كانت شبكتك تعترض اتصالات TLS (وكيل مؤسسي) وفشل جلب الصور أو الطلبات من الخادم، فاضبط `NODE_EXTRA_CA_CERTS=/path/to/corporate-ca.pem` بدلاً من خيار `--use-system-ca` الذي كان في السكربتات وكان يُفشل `npm run build`.
 
 ## المتغيرات
 
